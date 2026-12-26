@@ -1,0 +1,15 @@
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # No reescribir peticiones hacia /api/
+  RewriteRule ^api/ - [L]
+
+  # Si el archivo o carpeta existe, servirlo directamente
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # Redirigir todo lo demás a index.html (SPA React)
+  RewriteRule ^ index.html [L]
+</IfModule>

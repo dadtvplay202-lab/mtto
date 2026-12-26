@@ -1,0 +1,1529 @@
+import React, { useState } from 'react';
+import { ArrowLeft, Save, FileSpreadsheet, FileText, Plus, Trash2, Check } from 'lucide-react';
+import { FormatMetaOverride, OfficialFormRecord, OfficialFormatCode, User } from '../types';
+import {
+  FORMAT_BY_CODE,
+  PLANT_LINES,
+  PH_R_505_TOOLS,
+  PH_R_502_EQUIPMENTS,
+  PH_R_502_PARTS,
+  PH_R_502_MATERIALS,
+  PH_R_503_SECTIONS,
+  PH_R_509_EVAPORATORS,
+  PH_R_509_PARTS,
+  PH_R_509_MATERIALS,
+  PH_R_041_COLUMNS,
+  PH_R_508_ITEMS,
+  PH_R_504_GROUPS,
+  PH_R_506_ITEMS,
+  PH_R_518_ITEMS,
+  PH_R_513_ZONES,
+  PH_R_514_ZONES,
+  PH_R_515_ZONES,
+  PH_R_516_POINTS,
+  PH_R_510_MACHINE_TYPES,
+  ROLE_LABELS,
+  canSignSlot,
+  isSupervisorUser,
+} from '../data/catalog';
+import { SignaturePad } from '../components/SignaturePad';
+import { StatusBadge } from '../components/StatusBadge';
+import { exportOfficialFormExcel } from '../services/exportExcel';
+import { exportOfficialFormPdf } from '../services/exportPdf';
+
+interface FormatEditorPageProps {
+  code: OfficialFormatCode;
+  existing?: OfficialFormRecord;
+  currentUser: User;
+  users: User[];
+  lines: string[];
+  metaOverride?: FormatMetaOverride;
+  existingCount: number;
+  onSave: (record: OfficialFormRecord, syncToPlan519?: boolean) => void;
+  onSaveUserSignature: (dataUrl: string) => void;
+  onBack: () => void;
+}
+
+function buildDefaultPayload(code: OfficialFormatCode, user: User): Record<string, any> {
+  const today = new Date().toISOString().slice(0, 10);
+  switch (code) {
+    case 'PH-R-505':
+      return {
+        tipo: 'PREVENTIVO',
+        linea: 'PULPAS',
+        trabajosARealizar: '',
+        descripcionTarea: '',
+        herramientas: [] as string[],
+        observaciones: [{ num: 1, fecha: today, hora: new Date().toTimeString().slice(0, 5), realizadoPor: user.fullName, detalle: '' }],
+      };
+    case 'PH-R-502':
+      return { areaProceso: 'PULPAS', equipos: [] as string[], partes: [] as string[], materiales: [] as string[], observaciones: '' };
+    case 'PH-R-503':
+      return {
+        equipo: '',
+        serieEquipo: '',
+        fabricante: '',
+        motorMarcaModelo: '',
+        motorSerie: '',
+        potencia: '',
+        checklist: PH_R_503_SECTIONS.flatMap((s) => s.items.map((it) => ({ item: it.num, etapa: s.section, descripcion: it.text, estado: 'OK' }))),
+      };
+    case 'PH-R-516':
+      return {
+        mes: 'DICIEMBRE 2026',
+        registros: PH_R_516_POINTS.map((pt) => ({ equipo: pt.equipment, punto: pt.point, frec: pt.freq, dia: new Date().getDate(), ejecutado: 'NO', observacion: '' })),
+        observaciones: '',
+      };
+    case 'PH-R-509':
+      return { evaporadores: [] as string[], partes: [] as string[], materiales: [] as string[], observaciones: '' };
+    case 'PH-R-041':
+      return {
+        turno: 'MAÑANA',
+        lecturas: [
+          {
+            hora: '08:00',
+            ...Object.fromEntries(PH_R_041_COLUMNS.map((c) => [c, ''])),
+          },
+        ],
+        observaciones: '',
+      };
+    case 'PH-R-513':
+      return {
+        turno: 'DIA',
+        tipoMantenimiento: 'Mantenimiento Preventivo',
+        zonaSeleccionada: PH_R_513_ZONES[0].zone,
+        inspecciones: PH_R_513_ZONES.flatMap((z) =>
+          z.equipments.map((eq) => ({ zona: z.zone, equipo: eq, status: 'CONFORME', observacion: '' }))
+        ),
+      };
+    case 'PH-R-508':
+      return {
+        area: 'EXTRACCION / ENVASADO',
+        turno: 'MAÑANA',
+        momento: 'INICIO DE PROCESO',
+        verificaciones: PH_R_508_ITEMS.map((i) => ({ grupo: i.group, equipo: i.name, medida: i.spec, estado: 'CONFORME', observacion: '' })),
+      };
+    case 'PH-R-504':
+      return {
+        semana: 'S52',
+        puntos: PH_R_504_GROUPS.flatMap((g) => g.points.map((pt) => ({ servicio: g.service, punto: pt, estado: 'OK', observacion: '' }))),
+        observaciones: '',
+      };
+    case 'PH-R-506':
+      return {
+        semana: 'S48',
+        items: PH_R_506_ITEMS.map((item, idx) => ({ item: idx + 1, trabajo: item, codigo: 'IP', observacion: '' })),
+        observaciones: '',
+      };
+    case 'PH-R-518':
+      return {
+        semana: 'S48',
+        items: PH_R_518_ITEMS.map((item, idx) => ({ item: idx + 1, area: item, codigo: 'M', observacion: '' })),
+        observaciones: '',
+      };
+    case 'PH-R-514':
+      return {
+        zonas: PH_R_514_ZONES.map((z) => ({ ubicacion: z, material: 'PLÁSTICO DURO / VIDRIO', status: 'CONFORME', observacion: '', accionCorrectiva: '' })),
+      };
+    case 'PH-R-515':
+      return {
+        zonaFiltro: PH_R_515_ZONES[0].zone,
+        luminarias: PH_R_515_ZONES.flatMap((z) =>
+          Array.from({ length: z.to - z.from + 1 }, (_, i) => ({
+            numero: z.from + i,
+            zona: z.zone,
+            estado: 'OK',
+            observacion: '',
+          }))
+        ),
+        otrasObservaciones: '',
+      };
+    case 'PH-R-510':
+      return {
+        area: 'EXTRACCION',
+        movimiento: 'INTERNO',
+        autorizadoPor: 'GENARO CASTRO',
+        supervisadoPor: 'SSOMA',
+        tiposMaquina: [] as string[],
+        detalles: [{ hora: '09:00', descripcion: '', cantidad: 1, observaciones: '' }],
+      };
+    case 'PH-R-511':
+      return {
+        condicion: 'NEW',
+        autorizadoPor: 'GENARO CASTRO',
+        cliente: 'AGROMAR INDUSTRIAL S.A.',
+        modelo: '',
+        serie: '',
+        nombreEquipo: '',
+        mca: '',
+        mop: '',
+        voltaje: '440V',
+        kw: '',
+        hp: '',
+      };
+    case 'PH-R-512':
+      return {
+        condicion: 'MANTENIMIENTO',
+        area: 'EXTRACCION',
+        autorizadoPor: 'GENARO CASTRO',
+        cliente: 'AGROMAR INDUSTRIAL S.A.',
+        modelo: '',
+        serie: '',
+        nombreEquipo: '',
+        voltaje: '',
+        intensidad: '',
+        potencia: '',
+        balastro: '',
+        descripcion: '',
+      };
+    case 'PH-R-001':
+      return {
+        tipoEvento: 'Charla diaria',
+        tema: '',
+        duracion: '15 min',
+        lugar: 'Taller de Mantenimiento',
+        instructor: user.fullName,
+        cargoInstructor: ROLE_LABELS[user.role],
+        asistentes: [{ num: 1, area: 'Mantenimiento', dni: '', apellidosNombres: '', asistio: 'SI' }],
+      };
+  }
+}
+
+export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
+  code,
+  existing,
+  currentUser,
+  users,
+  lines,
+  metaOverride,
+  existingCount,
+  onSave,
+  onSaveUserSignature,
+  onBack,
+}) => {
+  const baseMeta = FORMAT_BY_CODE[code];
+  const meta = {
+    ...baseMeta,
+    docOrigin: metaOverride?.docOrigin || baseMeta.docOrigin,
+    version: metaOverride?.version || baseMeta.version,
+    editionDate: metaOverride?.editionDate || baseMeta.editionDate,
+    approvedBy: metaOverride?.approvedBy || baseMeta.approvedBy,
+  };
+  const today = new Date().toISOString().slice(0, 10);
+
+  const isSup = isSupervisorUser(currentUser);
+  const isReadOnly = Boolean(existing) && !isSup;
+
+  const [date, setDate] = useState(existing?.date || '');
+  const [line, setLine] = useState(existing?.line || '');
+  const [equipment, setEquipment] = useState(existing?.equipment || '');
+  const [title, setTitle] = useState(existing?.title || meta.shortName);
+  const [assignedUserIds, setAssignedUserIds] = useState<string[]>(() => {
+    if (existing?.assignedUserIds && existing.assignedUserIds.length > 0) return existing.assignedUserIds;
+    return isSupervisorUser(currentUser) ? [] : [currentUser.id];
+  });
+  const [payload, setPayload] = useState<Record<string, any>>(
+    existing?.payload || buildDefaultPayload(code, currentUser)
+  );
+  const [signatures, setSignatures] = useState(existing?.signatures || {});
+  const [syncPlan519, setSyncPlan519] = useState(code === 'PH-R-505' && !existing);
+  const [savedNotice, setSavedNotice] = useState(false);
+  const [lastSavedRecord, setLastSavedRecord] = useState<OfficialFormRecord | null>(null);
+  const [validationError, setValidationError] = useState('');
+
+  const toggleParticipant = (uid: string) => {
+    setAssignedUserIds((prev) =>
+      prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid]
+    );
+  };
+
+  const correlative =
+    existing?.correlative || `${code}-${new Date().getFullYear()}-${String(existingCount + 1).padStart(4, '0')}`;
+
+  const computeStatus = (sigs: typeof signatures) => {
+    const hasTech = Boolean(sigs.realizado);
+    const hasSup = Boolean(sigs.revisado);
+    const totalSigned = Object.values(sigs).filter(Boolean).length;
+    if (hasTech && hasSup) return 'APROBADO' as const;
+    if (totalSigned >= meta.signatureSlots.length && totalSigned > 0) return 'APROBADO' as const;
+    if (totalSigned > 0) return 'PENDIENTE_FIRMA' as const;
+    return 'BORRADOR' as const;
+  };
+
+  const buildRecord = (): OfficialFormRecord => {
+    const selectedUsers = users.filter((u) => assignedUserIds.includes(u.id));
+    const names = selectedUsers.length > 0 ? selectedUsers.map((u) => u.fullName) : [currentUser.fullName];
+    return {
+      id: existing?.id || `frm-${code}-${Date.now()}`,
+      code,
+      correlative,
+      date,
+      line,
+      equipment,
+      title: payload.trabajosARealizar || payload.nombreEquipo || payload.tema || title || meta.shortName,
+      status: computeStatus(signatures),
+      createdById: existing?.createdById || currentUser.id,
+      createdByName: existing?.createdByName || currentUser.fullName,
+      assignedUserIds,
+      assignedUserNames: names,
+      createdAt: existing?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      payload,
+      signatures,
+    };
+  };
+
+  const handleSave = () => {
+    if (isReadOnly) return;
+    if (!date.trim() || !line.trim()) {
+      setValidationError('Por favor selecciona la FECHA y la LÍNEA / ÁREA antes de guardar.');
+      return;
+    }
+    const hasRealizadoSlot = meta.signatureSlots.some((s) => s.key === 'realizado');
+    if (!isSup && hasRealizadoSlot && !signatures.realizado) {
+      setValidationError('Debes confirmar tu firma digital (Realizado por) antes de guardar el formato.');
+      return;
+    }
+    if (hasRealizadoSlot && !existing && !signatures.realizado) {
+      setValidationError('Debes confirmar la firma digital del responsable antes de guardar el formato.');
+      return;
+    }
+    setValidationError('');
+    const rec = buildRecord();
+    onSave(rec, syncPlan519);
+    onBack();
+  };
+
+  const toggleArrayVal = (field: string, value: string) => {
+    const arr: string[] = Array.isArray(payload[field]) ? payload[field] : [];
+    const next = arr.includes(value) ? arr.filter((v) => v !== value) : [...arr, value];
+    setPayload({ ...payload, [field]: next });
+  };
+
+  const handleSignatureSave = (
+    slotKey: keyof typeof signatures,
+    label: string,
+    dataUrl: string,
+    saveAsDefault?: boolean
+  ) => {
+    setSignatures((prev) => ({
+      ...prev,
+      [slotKey]: {
+        name: currentUser.fullName,
+        roleLabel: label,
+        dataUrl,
+        signedAt: new Date().toISOString(),
+      },
+    }));
+    if (saveAsDefault) {
+      onSaveUserSignature(dataUrl);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Top Action Bar */}
+      <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center">
+        <div className="flex items-start gap-3">
+          <button
+            onClick={onBack}
+            className="mt-0.5 rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-slate-100"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded bg-agromar-700 px-2 py-0.5 text-xs font-extrabold text-white">
+                {meta.code}
+              </span>
+              <span className="text-xs font-bold text-slate-500">{correlative}</span>
+              <StatusBadge status={computeStatus(signatures)} />
+            </div>
+            <h2 className="mt-1 text-base font-extrabold text-slate-900">{meta.name}</h2>
+            <p className="text-[11px] text-slate-500">
+              Doc. Origen: {meta.docOrigin} • Edición {meta.version} • Aprobado por: {meta.approvedBy}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {isSup && (
+            <button
+              onClick={() => exportOfficialFormExcel(buildRecord(), metaOverride)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+            >
+              <FileSpreadsheet className="h-4 w-4" /> Excel
+            </button>
+          )}
+          <button
+            onClick={() => exportOfficialFormPdf(buildRecord(), metaOverride)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-700"
+          >
+            <FileText className="h-4 w-4" /> PDF
+          </button>
+          {!isReadOnly && (
+            <button
+              onClick={handleSave}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-agromar-700 px-4 py-2 text-xs font-bold text-white shadow hover:bg-agromar-800"
+            >
+              <Save className="h-4 w-4" /> Guardar y Cerrar
+            </button>
+          )}
+        </div>
+      </div>
+
+      {isReadOnly && (
+        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-900">
+          Registro cerrado (Solo lectura). Ya fue guardado y firmado; puedes revisarlo o descargar el PDF.
+        </div>
+      )}
+
+      {validationError && (
+        <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-700">
+          ⚠️ {validationError}
+        </div>
+      )}
+
+      {/* Common Header Fields */}
+      <fieldset disabled={isReadOnly} className="space-y-5 disabled:opacity-90">
+      <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-4">
+        <div>
+          <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Fecha *</label>
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => {
+              setValidationError('');
+              setDate(e.target.value);
+            }}
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Línea / Área *</label>
+          <select
+            value={line}
+            onChange={(e) => {
+              setValidationError('');
+              setLine(e.target.value);
+            }}
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+          >
+            <option value="">-- Seleccionar línea / área --</option>
+            {lines.map((l) => (
+              <option key={l} value={l}>{l}</option>
+            ))}
+          </select>
+        </div>
+        {code === 'PH-R-513' ? (
+          <div>
+            <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Tipo de Mantenimiento</label>
+            <select
+              value={payload.tipoMantenimiento || 'Mantenimiento Preventivo'}
+              onChange={(e) => setPayload({ ...payload, tipoMantenimiento: e.target.value })}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold"
+            >
+              <option value="Mantenimiento Preventivo">Mantenimiento Preventivo</option>
+              <option value="Mantenimiento Correctivo">Mantenimiento Correctivo</option>
+              <option value="Mantenimiento Predictivo">Mantenimiento Predictivo</option>
+            </select>
+          </div>
+        ) : (
+          <div>
+            <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Equipo Principal</label>
+            <input
+              type="text"
+              value={equipment}
+              onChange={(e) => setEquipment(e.target.value)}
+              placeholder="Ej: Votator, Pulpeadora..."
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+        )}
+        <div>
+          <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Referencia / Título</label>
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+          />
+        </div>
+        <div className="sm:col-span-4 border-t border-slate-100 pt-3">
+          <label className="mb-1.5 block text-[11px] font-bold uppercase text-slate-600">
+            Técnicos Participantes ({assignedUserIds.length} seleccionados — aparecerá en el panel de todos los marcados)
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            {users
+              .filter((u) => u.active && !isSupervisorUser(u))
+              .map((u) => {
+                const selected = assignedUserIds.includes(u.id);
+                return (
+                  <button
+                    type="button"
+                    key={u.id}
+                    onClick={() => toggleParticipant(u.id)}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
+                      selected
+                        ? 'border-agromar-600 bg-agromar-700 text-white shadow-sm'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {selected && <Check className="h-3 w-3" />} {u.fullName}
+                  </button>
+                );
+              })}
+          </div>
+        </div>
+      </div>
+
+      {/* FORMAT-SPECIFIC FORM BODY */}
+      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        {/* === PH-R-505 === */}
+        {code === 'PH-R-505' && (
+          <div className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">Tipo de Mantenimiento</label>
+                <div className="flex gap-2">
+                  {['PREVENTIVO', 'CORRECTIVO'].map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setPayload({ ...payload, tipo: t })}
+                      className={`flex-1 rounded-xl border py-2.5 text-xs font-extrabold transition ${
+                        payload.tipo === t
+                          ? t === 'PREVENTIVO'
+                            ? 'border-emerald-600 bg-emerald-600 text-white'
+                            : 'border-blue-600 bg-blue-600 text-white'
+                          : 'border-slate-200 bg-slate-50 text-slate-600'
+                      }`}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">Línea Oficial (PH-R-505)</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {['PULPAS', 'NARANJA', 'KION', 'PIÑA', 'PLANTA'].map((l) => (
+                    <button
+                      key={l}
+                      type="button"
+                      onClick={() => setPayload({ ...payload, linea: l })}
+                      className={`rounded-lg border px-3 py-2 text-xs font-bold ${
+                        payload.linea === l ? 'border-agromar-700 bg-agromar-700 text-white' : 'border-slate-200 bg-slate-50 text-slate-700'
+                      }`}
+                    >
+                      {l}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">Trabajos a Realizar</label>
+              <input
+                type="text"
+                value={payload.trabajosARealizar || ''}
+                onChange={(e) => setPayload({ ...payload, trabajosARealizar: e.target.value })}
+                placeholder="Resumen del trabajo ejecutado..."
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">Descripción Detallada de la Tarea</label>
+              <textarea
+                rows={4}
+                value={payload.descripcionTarea || ''}
+                onChange={(e) => setPayload({ ...payload, descripcionTarea: e.target.value })}
+                placeholder="Detalla el diagnóstico, repuestos cambiados y pruebas finales..."
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="mb-2 block text-xs font-bold uppercase text-slate-700">
+                Herramientas e Insumos Utilizados ({(payload.herramientas || []).length} marcados)
+              </label>
+              <div className="grid max-h-72 grid-cols-1 gap-1.5 overflow-y-auto rounded-xl border border-slate-200 p-2 sm:grid-cols-2 lg:grid-cols-3">
+                {PH_R_505_TOOLS.map((tool) => {
+                  const checked = (payload.herramientas || []).includes(tool);
+                  return (
+                    <button
+                      type="button"
+                      key={tool}
+                      onClick={() => toggleArrayVal('herramientas', tool)}
+                      className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-[11px] font-semibold transition ${
+                        checked ? 'border-agromar-600 bg-agromar-50 text-agromar-900' : 'border-slate-100 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${checked ? 'border-agromar-700 bg-agromar-700 text-white' : 'border-slate-300'}`}>
+                        {checked && <Check className="h-3 w-3" />}
+                      </span>
+                      <span className="truncate">{tool}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">Observación Principal</label>
+              <input
+                type="text"
+                value={payload.observaciones?.[0]?.detalle || ''}
+                onChange={(e) =>
+                  setPayload({
+                    ...payload,
+                    observaciones: [
+                      {
+                        num: 1,
+                        fecha: date,
+                        hora: new Date().toTimeString().slice(0, 5),
+                        realizadoPor: currentUser.fullName,
+                        detalle: e.target.value,
+                      },
+                    ],
+                  })
+                }
+                placeholder="Observaciones finales o pendientes..."
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            {!existing && (
+              <label className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-900">
+                <input
+                  type="checkbox"
+                  checked={syncPlan519}
+                  onChange={(e) => setSyncPlan519(e.target.checked)}
+                  className="h-4 w-4 accent-agromar-700"
+                />
+                Registrar automáticamente esta ejecución en la matriz mensual PH-R-519
+              </label>
+            )}
+          </div>
+        )}
+
+        {/* === PH-R-502 === */}
+        {code === 'PH-R-502' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              {['KION', 'PULPAS', 'NARANJA', 'MANDARINA'].map((a) => (
+                <button
+                  type="button"
+                  key={a}
+                  onClick={() => setPayload({ ...payload, areaProceso: a })}
+                  className={`rounded-xl border px-4 py-2 text-xs font-bold ${
+                    payload.areaProceso === a ? 'border-agromar-700 bg-agromar-700 text-white' : 'border-slate-200 bg-slate-50'
+                  }`}
+                >
+                  {a}
+                </button>
+              ))}
+            </div>
+            <div>
+              <p className="mb-1.5 text-xs font-bold text-slate-700">Equipos a Limpiar ({(payload.equipos || []).length})</p>
+              <div className="grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto rounded-xl border p-2 sm:grid-cols-2 lg:grid-cols-3">
+                {PH_R_502_EQUIPMENTS.map((eq) => {
+                  const sel = (payload.equipos || []).includes(eq);
+                  return (
+                    <button
+                      type="button"
+                      key={eq}
+                      onClick={() => toggleArrayVal('equipos', eq)}
+                      className={`rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-semibold ${
+                        sel ? 'border-agromar-600 bg-agromar-50 text-agromar-900' : 'border-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {sel ? '✓ ' : ''}{eq}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <p className="mb-1.5 text-xs font-bold text-slate-700">Partes del Equipo</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {PH_R_502_PARTS.map((pt) => {
+                    const sel = (payload.partes || []).includes(pt);
+                    return (
+                      <button
+                        type="button"
+                        key={pt}
+                        onClick={() => toggleArrayVal('partes', pt)}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                          sel ? 'border-blue-600 bg-blue-50 text-blue-900' : 'border-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {pt}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div>
+                <p className="mb-1.5 text-xs font-bold text-slate-700">Material Utilizado</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {PH_R_502_MATERIALS.map((m) => {
+                    const sel = (payload.materiales || []).includes(m);
+                    return (
+                      <button
+                        type="button"
+                        key={m}
+                        onClick={() => toggleArrayVal('materiales', m)}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                          sel ? 'border-emerald-600 bg-emerald-50 text-emerald-900' : 'border-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+            <textarea
+              rows={2}
+              value={payload.observaciones || ''}
+              onChange={(e) => setPayload({ ...payload, observaciones: e.target.value })}
+              placeholder="Observaciones..."
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+        )}
+
+        {/* === PH-R-503 === */}
+        {code === 'PH-R-503' && (
+          <div className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <input placeholder="N° Serie Equipo" value={payload.serieEquipo || ''} onChange={(e) => setPayload({ ...payload, serieEquipo: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
+              <input placeholder="Fabricante" value={payload.fabricante || ''} onChange={(e) => setPayload({ ...payload, fabricante: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
+              <input placeholder="Motor Marca / Modelo" value={payload.motorMarcaModelo || ''} onChange={(e) => setPayload({ ...payload, motorMarcaModelo: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
+              <input placeholder="Serie Motor" value={payload.motorSerie || ''} onChange={(e) => setPayload({ ...payload, motorSerie: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
+              <input placeholder="Potencia (HP / kW)" value={payload.potencia || ''} onChange={(e) => setPayload({ ...payload, potencia: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-blue-700 text-white">
+                  <tr>
+                    <th className="px-2 py-2">#</th>
+                    <th className="px-2 py-2">Etapa / Punto a Comprobar</th>
+                    <th className="px-2 py-2 text-center">Estado (OK / DL / NO)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {(payload.checklist || []).map((row: any, idx: number) => (
+                    <tr key={row.item}>
+                      <td className="px-2 py-2 font-bold text-slate-400">{row.item}</td>
+                      <td className="px-2 py-2">
+                        <span className="block text-[10px] font-bold text-blue-700">{row.etapa}</span>
+                        <span className="font-medium text-slate-800">{row.descripcion}</span>
+                      </td>
+                      <td className="px-2 py-2 text-center">
+                        <div className="inline-flex gap-1">
+                          {['OK', 'DL', 'NO'].map((st) => (
+                            <button
+                              type="button"
+                              key={st}
+                              onClick={() => {
+                                const next = [...payload.checklist];
+                                next[idx] = { ...next[idx], estado: st };
+                                setPayload({ ...payload, checklist: next });
+                              }}
+                              className={`rounded-md px-2.5 py-1 text-[11px] font-bold ${
+                                row.estado === st
+                                  ? st === 'OK'
+                                    ? 'bg-emerald-600 text-white'
+                                    : st === 'DL'
+                                    ? 'bg-amber-500 text-white'
+                                    : 'bg-red-600 text-white'
+                                  : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {st}
+                            </button>
+                          ))}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* === PH-R-509 === */}
+        {code === 'PH-R-509' && (
+          <div className="space-y-4">
+            <div>
+              <p className="mb-1.5 text-xs font-bold text-slate-700">Evaporadores a Limpiar</p>
+              <div className="flex flex-wrap gap-2">
+                {PH_R_509_EVAPORATORS.map((ev) => (
+                  <button
+                    type="button"
+                    key={ev}
+                    onClick={() => toggleArrayVal('evaporadores', ev)}
+                    className={`rounded-xl border px-3 py-2 text-xs font-bold ${
+                      (payload.evaporadores || []).includes(ev) ? 'border-agromar-700 bg-agromar-700 text-white' : 'border-slate-200 bg-slate-50'
+                    }`}
+                  >
+                    {ev}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <p className="mb-1.5 text-xs font-bold text-slate-700">Partes del Evaporador</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {PH_R_509_PARTS.map((pt) => (
+                    <button
+                      type="button"
+                      key={pt}
+                      onClick={() => toggleArrayVal('partes', pt)}
+                      className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
+                        (payload.partes || []).includes(pt) ? 'border-blue-600 bg-blue-50 text-blue-900' : 'border-slate-200'
+                      }`}
+                    >
+                      {pt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <p className="mb-1.5 text-xs font-bold text-slate-700">Materiales e Insumos</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {PH_R_509_MATERIALS.map((m) => (
+                    <button
+                      type="button"
+                      key={m}
+                      onClick={() => toggleArrayVal('materiales', m)}
+                      className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
+                        (payload.materiales || []).includes(m) ? 'border-emerald-600 bg-emerald-50 text-emerald-900' : 'border-slate-200'
+                      }`}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <textarea
+              rows={2}
+              value={payload.observaciones || ''}
+              onChange={(e) => setPayload({ ...payload, observaciones: e.target.value })}
+              placeholder="Observaciones..."
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+        )}
+
+        {/* === PH-R-516 === */}
+        {code === 'PH-R-516' && (
+          <div className="space-y-3">
+            <div className="flex items-center gap-3">
+              <label className="text-xs font-bold text-slate-700">Mes:</label>
+              <input
+                value={payload.mes || ''}
+                onChange={(e) => setPayload({ ...payload, mes: e.target.value })}
+                className="rounded-lg border px-3 py-1.5 text-xs font-bold"
+              />
+            </div>
+            <div className="max-h-96 overflow-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-slate-800 text-white">
+                  <tr>
+                    <th className="px-2 py-2">Equipo</th>
+                    <th className="px-2 py-2">Punto de Lubricación</th>
+                    <th className="px-2 py-2 text-center">Frec.</th>
+                    <th className="px-2 py-2 text-center">Ejecutado</th>
+                    <th className="px-2 py-2">Obs.</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {(payload.registros || []).map((row: any, idx: number) => (
+                    <tr key={idx}>
+                      <td className="px-2 py-2 font-bold text-slate-800">{row.equipo}</td>
+                      <td className="px-2 py-2 text-slate-600">{row.punto}</td>
+                      <td className="px-2 py-2 text-center font-bold text-blue-700">{row.frec}</td>
+                      <td className="px-2 py-2 text-center">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = [...payload.registros];
+                            next[idx] = { ...next[idx], ejecutado: next[idx].ejecutado === 'SI' ? 'NO' : 'SI' };
+                            setPayload({ ...payload, registros: next });
+                          }}
+                          className={`rounded-lg px-3 py-1 text-xs font-bold ${
+                            row.ejecutado === 'SI' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {row.ejecutado}
+                        </button>
+                      </td>
+                      <td className="px-2 py-1">
+                        <input
+                          value={row.observacion || ''}
+                          onChange={(e) => {
+                            const next = [...payload.registros];
+                            next[idx] = { ...next[idx], observacion: e.target.value };
+                            setPayload({ ...payload, registros: next });
+                          }}
+                          className="w-full rounded border border-slate-200 px-2 py-1 text-xs"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* === PH-R-041 === */}
+        {code === 'PH-R-041' && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold">Turno:</span>
+                {['MAÑANA', 'TARDE', 'NOCHE'].map((t) => (
+                  <button
+                    type="button"
+                    key={t}
+                    onClick={() => setPayload({ ...payload, turno: t })}
+                    className={`rounded-lg px-3 py-1 text-xs font-bold ${
+                      payload.turno === t ? 'bg-agromar-700 text-white' : 'bg-slate-100'
+                    }`}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setPayload({
+                    ...payload,
+                    lecturas: [
+                      ...(payload.lecturas || []),
+                      { hora: new Date().toTimeString().slice(0, 5), ...Object.fromEntries(PH_R_041_COLUMNS.map((c) => [c, ''])) },
+                    ],
+                  })
+                }
+                className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white"
+              >
+                <Plus className="h-3.5 w-3.5" /> Agregar Hora
+              </button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[11px]">
+                <thead className="bg-slate-800 text-white">
+                  <tr>
+                    <th className="px-2 py-2">HORA</th>
+                    {PH_R_041_COLUMNS.map((c) => (
+                      <th key={c} className="min-w-[80px] px-2 py-2">{c}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {(payload.lecturas || []).map((row: any, rIdx: number) => (
+                    <tr key={rIdx}>
+                      <td className="p-1">
+                        <input
+                          type="time"
+                          value={row.hora || ''}
+                          onChange={(e) => {
+                            const next = [...payload.lecturas];
+                            next[rIdx] = { ...next[rIdx], hora: e.target.value };
+                            setPayload({ ...payload, lecturas: next });
+                          }}
+                          className="rounded border px-1 py-1 text-xs"
+                        />
+                      </td>
+                      {PH_R_041_COLUMNS.map((c) => (
+                        <td key={c} className="p-1">
+                          <input
+                            type="text"
+                            placeholder="°C"
+                            value={row[c] || ''}
+                            onChange={(e) => {
+                              const next = [...payload.lecturas];
+                              next[rIdx] = { ...next[rIdx], [c]: e.target.value };
+                              setPayload({ ...payload, lecturas: next });
+                            }}
+                            className="w-16 rounded border px-1.5 py-1 text-xs"
+                          />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* === PH-R-513 === */}
+        {code === 'PH-R-513' && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-slate-700">Turno:</span>
+              {['DIA', 'NOCHE', 'MAÑANA', 'TARDE'].map((t) => (
+                <button
+                  type="button"
+                  key={t}
+                  onClick={() => setPayload({ ...payload, turno: t })}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                    payload.turno === t ? 'bg-agromar-700 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {PH_R_513_ZONES.map((z) => (
+                <button
+                  type="button"
+                  key={z.zone}
+                  onClick={() => setPayload({ ...payload, zonaSeleccionada: z.zone })}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                    payload.zonaSeleccionada === z.zone ? 'bg-agromar-700 text-white' : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  {z.zone}
+                </button>
+              ))}
+            </div>
+            <div className="max-h-96 overflow-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-slate-800 text-white">
+                  <tr>
+                    <th className="px-2 py-2">Equipo</th>
+                    <th className="px-2 py-2 text-center">Estado</th>
+                    <th className="px-2 py-2">Observaciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {(payload.inspecciones || [])
+                    .map((row: any, idx: number) => ({ row, idx }))
+                    .filter(({ row }: any) => row.zona === payload.zonaSeleccionada)
+                    .map(({ row, idx }: any) => (
+                      <tr key={idx}>
+                        <td className="px-2 py-2 font-semibold">{row.equipo}</td>
+                        <td className="px-2 py-2 text-center">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = [...payload.inspecciones];
+                              next[idx] = { ...next[idx], status: row.status === 'CONFORME' ? 'NO CONFORME' : 'CONFORME' };
+                              setPayload({ ...payload, inspecciones: next });
+                            }}
+                            className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                              row.status === 'CONFORME' ? 'bg-emerald-100 text-emerald-800' : 'bg-red-600 text-white'
+                            }`}
+                          >
+                            {row.status}
+                          </button>
+                        </td>
+                        <td className="px-2 py-1">
+                          <input
+                            value={row.observacion || ''}
+                            onChange={(e) => {
+                              const next = [...payload.inspecciones];
+                              next[idx] = { ...next[idx], observacion: e.target.value };
+                              setPayload({ ...payload, inspecciones: next });
+                            }}
+                            className="w-full rounded border px-2 py-1 text-xs"
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* === PH-R-508 === */}
+        {code === 'PH-R-508' && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-slate-700">Turno:</span>
+                {['MAÑANA', 'TARDE', 'NOCHE'].map((t) => (
+                  <button
+                    type="button"
+                    key={t}
+                    onClick={() => setPayload({ ...payload, turno: t })}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                      payload.turno === t ? 'bg-agromar-700 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {['INICIO DE PROCESO', 'FIN DE PROCESO'].map((m) => (
+                  <button
+                    type="button"
+                    key={m}
+                    onClick={() => setPayload({ ...payload, momento: m })}
+                    className={`rounded-xl px-4 py-2 text-xs font-bold ${
+                      payload.momento === m ? 'bg-agromar-700 text-white' : 'bg-slate-100'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-800 text-white">
+                <tr>
+                  <th className="px-2 py-2">Grupo</th>
+                  <th className="px-2 py-2">Malla / Filtro</th>
+                  <th className="px-2 py-2">Medida</th>
+                  <th className="px-2 py-2 text-center">Estado</th>
+                  <th className="px-2 py-2">Obs.</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {(payload.verificaciones || []).map((row: any, idx: number) => (
+                  <tr key={idx}>
+                    <td className="px-2 py-2 font-bold text-slate-500">{row.grupo}</td>
+                    <td className="px-2 py-2 font-semibold">{row.equipo}</td>
+                    <td className="px-2 py-2 font-bold text-blue-700">{row.medida}</td>
+                    <td className="px-2 py-2 text-center">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = [...payload.verificaciones];
+                          next[idx] = { ...next[idx], estado: row.estado === 'CONFORME' ? 'NO CONFORME' : 'CONFORME' };
+                          setPayload({ ...payload, verificaciones: next });
+                        }}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                          row.estado === 'CONFORME' ? 'bg-emerald-100 text-emerald-800' : 'bg-red-600 text-white'
+                        }`}
+                      >
+                        {row.estado}
+                      </button>
+                    </td>
+                    <td className="px-2 py-1">
+                      <input
+                        value={row.observacion || ''}
+                        onChange={(e) => {
+                          const next = [...payload.verificaciones];
+                          next[idx] = { ...next[idx], observacion: e.target.value };
+                          setPayload({ ...payload, verificaciones: next });
+                        }}
+                        className="w-full rounded border px-2 py-1 text-xs"
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* === PH-R-504 === */}
+        {code === 'PH-R-504' && (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold">Semana:</span>
+              <input value={payload.semana || ''} onChange={(e) => setPayload({ ...payload, semana: e.target.value })} className="w-24 rounded-lg border px-2 py-1 text-xs font-bold" />
+            </div>
+            <div className="max-h-96 overflow-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-slate-800 text-white">
+                  <tr>
+                    <th className="px-2 py-2">Servicio</th>
+                    <th className="px-2 py-2">Punto de Inspección</th>
+                    <th className="px-2 py-2 text-center">Estado</th>
+                    <th className="px-2 py-2">Obs.</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {(payload.puntos || []).map((row: any, idx: number) => (
+                    <tr key={idx}>
+                      <td className="px-2 py-2 font-bold text-slate-500">{row.servicio}</td>
+                      <td className="px-2 py-2 font-semibold">{row.punto}</td>
+                      <td className="px-2 py-2 text-center">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = [...payload.puntos];
+                            next[idx] = { ...next[idx], estado: row.estado === 'OK' ? 'OBSERVADO' : 'OK' };
+                            setPayload({ ...payload, puntos: next });
+                          }}
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                            row.estado === 'OK' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-500 text-white'
+                          }`}
+                        >
+                          {row.estado}
+                        </button>
+                      </td>
+                      <td className="px-2 py-1">
+                        <input
+                          value={row.observacion || ''}
+                          onChange={(e) => {
+                            const next = [...payload.puntos];
+                            next[idx] = { ...next[idx], observacion: e.target.value };
+                            setPayload({ ...payload, puntos: next });
+                          }}
+                          className="w-full rounded border px-2 py-1 text-xs"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* === PH-R-506 & PH-R-518 === */}
+        {(code === 'PH-R-506' || code === 'PH-R-518') && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <span className="font-bold">Semana:</span>
+              <input value={payload.semana || ''} onChange={(e) => setPayload({ ...payload, semana: e.target.value })} className="w-24 rounded-lg border px-2 py-1 font-bold" />
+              <span className="text-slate-500">
+                Leyenda: {code === 'PH-R-506' ? 'P=Pintado, R=Reparado, IP=Inspección, I=Instalaciones, IG=Irrigación' : 'P=Pintado, R=Reparado, M=Mantenimiento, I=Instalaciones'}
+              </span>
+            </div>
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-800 text-white">
+                <tr>
+                  <th className="px-2 py-2">#</th>
+                  <th className="px-2 py-2">Área / Elemento</th>
+                  <th className="px-2 py-2 text-center">Código</th>
+                  <th className="px-2 py-2">Observación</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {(payload.items || []).map((row: any, idx: number) => (
+                  <tr key={idx}>
+                    <td className="px-2 py-2 font-bold text-slate-400">{row.item}</td>
+                    <td className="px-2 py-2 font-semibold">{row.trabajo || row.area}</td>
+                    <td className="px-2 py-2 text-center">
+                      <select
+                        value={row.codigo}
+                        onChange={(e) => {
+                          const next = [...payload.items];
+                          next[idx] = { ...next[idx], codigo: e.target.value };
+                          setPayload({ ...payload, items: next });
+                        }}
+                        className="rounded border px-2 py-1 font-bold"
+                      >
+                        {(code === 'PH-R-506' ? ['IP', 'P', 'R', 'I', 'IG', 'OK'] : ['M', 'P', 'R', 'I', 'OK']).map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="px-2 py-1">
+                      <input
+                        value={row.observacion || ''}
+                        onChange={(e) => {
+                          const next = [...payload.items];
+                          next[idx] = { ...next[idx], observacion: e.target.value };
+                          setPayload({ ...payload, items: next });
+                        }}
+                        className="w-full rounded border px-2 py-1 text-xs"
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* === PH-R-514 === */}
+        {code === 'PH-R-514' && (
+          <div className="max-h-96 overflow-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="sticky top-0 bg-slate-800 text-white">
+                <tr>
+                  <th className="px-2 py-2">Ubicación</th>
+                  <th className="px-2 py-2 text-center">Status</th>
+                  <th className="px-2 py-2">Observación</th>
+                  <th className="px-2 py-2">Acción Correctiva</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {(payload.zonas || []).map((row: any, idx: number) => (
+                  <tr key={idx}>
+                    <td className="px-2 py-2 font-semibold">{row.ubicacion}</td>
+                    <td className="px-2 py-2 text-center">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = [...payload.zonas];
+                          next[idx] = { ...next[idx], status: row.status === 'CONFORME' ? 'NO CONFORME' : 'CONFORME' };
+                          setPayload({ ...payload, zonas: next });
+                        }}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                          row.status === 'CONFORME' ? 'bg-emerald-100 text-emerald-800' : 'bg-red-600 text-white'
+                        }`}
+                      >
+                        {row.status}
+                      </button>
+                    </td>
+                    <td className="px-2 py-1">
+                      <input
+                        value={row.observacion || ''}
+                        onChange={(e) => {
+                          const next = [...payload.zonas];
+                          next[idx] = { ...next[idx], observacion: e.target.value };
+                          setPayload({ ...payload, zonas: next });
+                        }}
+                        className="w-full rounded border px-2 py-1 text-xs"
+                      />
+                    </td>
+                    <td className="px-2 py-1">
+                      <input
+                        value={row.accionCorrectiva || ''}
+                        onChange={(e) => {
+                          const next = [...payload.zonas];
+                          next[idx] = { ...next[idx], accionCorrectiva: e.target.value };
+                          setPayload({ ...payload, zonas: next });
+                        }}
+                        className="w-full rounded border px-2 py-1 text-xs"
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* === PH-R-515 === */}
+        {code === 'PH-R-515' && (
+          <div className="space-y-3">
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">Filtrar por Zona (448 luminarias totales)</label>
+              <select
+                value={payload.zonaFiltro}
+                onChange={(e) => setPayload({ ...payload, zonaFiltro: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
+              >
+                {PH_R_515_ZONES.map((z) => (
+                  <option key={z.zone} value={z.zone}>
+                    {z.zone} (#{z.from} – #{z.to})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="max-h-80 overflow-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-slate-800 text-white">
+                  <tr>
+                    <th className="px-2 py-2">#</th>
+                    <th className="px-2 py-2">Estado</th>
+                    <th className="px-2 py-2">Observación</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {(payload.luminarias || [])
+                    .map((row: any, idx: number) => ({ row, idx }))
+                    .filter(({ row }: any) => row.zona === payload.zonaFiltro)
+                    .map(({ row, idx }: any) => (
+                      <tr key={row.numero}>
+                        <td className="px-2 py-2 font-extrabold text-agromar-800">#{row.numero}</td>
+                        <td className="px-2 py-1">
+                          <select
+                            value={row.estado}
+                            onChange={(e) => {
+                              const next = [...payload.luminarias];
+                              next[idx] = { ...next[idx], estado: e.target.value };
+                              setPayload({ ...payload, luminarias: next });
+                            }}
+                            className={`rounded-lg border px-2 py-1 text-xs font-bold ${
+                              row.estado === 'OK' ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'
+                            }`}
+                          >
+                            {['OK', 'FALTA PANT', 'FALTA 1', 'FALTA 2', 'QUEM 1', 'QUEM 2'].map((st) => (
+                              <option key={st} value={st}>{st}</option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-2 py-1">
+                          <input
+                            value={row.observacion || ''}
+                            onChange={(e) => {
+                              const next = [...payload.luminarias];
+                              next[idx] = { ...next[idx], observacion: e.target.value };
+                              setPayload({ ...payload, luminarias: next });
+                            }}
+                            className="w-full rounded border px-2 py-1 text-xs"
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* === PH-R-510 === */}
+        {code === 'PH-R-510' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              {['INTERNO', 'EXTERNO'].map((m) => (
+                <button
+                  type="button"
+                  key={m}
+                  onClick={() => setPayload({ ...payload, movimiento: m })}
+                  className={`rounded-xl px-4 py-2 text-xs font-bold ${
+                    payload.movimiento === m ? 'bg-agromar-700 text-white' : 'bg-slate-100'
+                  }`}
+                >
+                  MOVIMIENTO {m}
+                </button>
+              ))}
+            </div>
+            <div>
+              <p className="mb-1.5 text-xs font-bold text-slate-700">Tipo de Máquina</p>
+              <div className="flex flex-wrap gap-1.5">
+                {PH_R_510_MACHINE_TYPES.map((mt) => (
+                  <button
+                    type="button"
+                    key={mt}
+                    onClick={() => toggleArrayVal('tiposMaquina', mt)}
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                      (payload.tiposMaquina || []).includes(mt) ? 'border-agromar-700 bg-agromar-50 text-agromar-900' : 'border-slate-200'
+                    }`}
+                  >
+                    {mt}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-2">
+              {(payload.detalles || []).map((d: any, idx: number) => (
+                <div key={idx} className="grid gap-2 sm:grid-cols-4">
+                  <input type="time" value={d.hora} onChange={(e) => { const n = [...payload.detalles]; n[idx].hora = e.target.value; setPayload({ ...payload, detalles: n }); }} className="rounded-lg border px-2 py-1.5 text-xs" />
+                  <input placeholder="Descripción del movimiento" value={d.descripcion} onChange={(e) => { const n = [...payload.detalles]; n[idx].descripcion = e.target.value; setPayload({ ...payload, detalles: n }); }} className="rounded-lg border px-2 py-1.5 text-xs sm:col-span-2" />
+                  <input type="number" min={1} value={d.cantidad} onChange={(e) => { const n = [...payload.detalles]; n[idx].cantidad = Number(e.target.value); setPayload({ ...payload, detalles: n }); }} className="rounded-lg border px-2 py-1.5 text-xs" />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* === PH-R-511 & PH-R-512 === */}
+        {(code === 'PH-R-511' || code === 'PH-R-512') && (
+          <div className="grid gap-3 sm:grid-cols-3">
+            <select value={payload.condicion} onChange={(e) => setPayload({ ...payload, condicion: e.target.value })} className="rounded-xl border px-3 py-2 text-xs font-bold">
+              <option value="NUEVO">NUEVO</option>
+              <option value="USADO">SEGUNDO USO / USADO</option>
+              {code === 'PH-R-512' && <option value="MANTENIMIENTO">MANTENIMIENTO</option>}
+            </select>
+            <input placeholder="Nombre del Equipo" value={payload.nombreEquipo || ''} onChange={(e) => setPayload({ ...payload, nombreEquipo: e.target.value })} className="rounded-xl border px-3 py-2 text-xs sm:col-span-2" />
+            <input placeholder="Modelo #" value={payload.modelo || ''} onChange={(e) => setPayload({ ...payload, modelo: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
+            <input placeholder="Serie #" value={payload.serie || ''} onChange={(e) => setPayload({ ...payload, serie: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
+            <input placeholder="Voltaje (ej: 440V)" value={payload.voltaje || ''} onChange={(e) => setPayload({ ...payload, voltaje: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
+            <input placeholder="Potencia (HP / kW)" value={payload.potencia || payload.hp || ''} onChange={(e) => setPayload({ ...payload, potencia: e.target.value, hp: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
+            <input placeholder="Amperaje / MCA" value={payload.intensidad || payload.mca || ''} onChange={(e) => setPayload({ ...payload, intensidad: e.target.value, mca: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
+            <input placeholder="MOP / Otros datos" value={payload.mop || payload.balastro || ''} onChange={(e) => setPayload({ ...payload, mop: e.target.value, balastro: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
+            {code === 'PH-R-512' && (
+              <textarea rows={3} placeholder="Descripción técnica..." value={payload.descripcion || ''} onChange={(e) => setPayload({ ...payload, descripcion: e.target.value })} className="rounded-xl border px-3 py-2 text-xs sm:col-span-3" />
+            )}
+          </div>
+        )}
+
+        {/* === PH-R-001 === */}
+        {code === 'PH-R-001' && (
+          <div className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <select value={payload.tipoEvento} onChange={(e) => setPayload({ ...payload, tipoEvento: e.target.value })} className="rounded-xl border px-3 py-2 text-xs font-bold">
+                {['Charla diaria', 'Reunión', 'Capacitación interna', 'Capacitación externa', 'Inducción', 'Simulacro', 'Auditoría'].map((ev) => (
+                  <option key={ev} value={ev}>{ev}</option>
+                ))}
+              </select>
+              <input placeholder="Tema" value={payload.tema || ''} onChange={(e) => setPayload({ ...payload, tema: e.target.value })} className="rounded-xl border px-3 py-2 text-xs sm:col-span-2" />
+              <input placeholder="Instructor" value={payload.instructor || ''} onChange={(e) => setPayload({ ...payload, instructor: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
+              <input placeholder="Duración" value={payload.duracion || ''} onChange={(e) => setPayload({ ...payload, duracion: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
+              <input placeholder="Lugar" value={payload.lugar || ''} onChange={(e) => setPayload({ ...payload, lugar: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold text-slate-700">Lista de Asistentes</p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPayload({
+                      ...payload,
+                      asistentes: [
+                        ...(payload.asistentes || []),
+                        { num: (payload.asistentes?.length || 0) + 1, area: 'Mantenimiento', dni: '', apellidosNombres: '', asistio: 'SI' },
+                      ],
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg bg-agromar-700 px-3 py-1 text-xs font-bold text-white"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Agregar Asistente
+                </button>
+              </div>
+              {(payload.asistentes || []).map((as: any, idx: number) => (
+                <div key={idx} className="grid gap-2 sm:grid-cols-12">
+                  <input placeholder="Área" value={as.area} onChange={(e) => { const n = [...payload.asistentes]; n[idx].area = e.target.value; setPayload({ ...payload, asistentes: n }); }} className="rounded-lg border px-2 py-1.5 text-xs sm:col-span-3" />
+                  <input placeholder="DNI" value={as.dni} onChange={(e) => { const n = [...payload.asistentes]; n[idx].dni = e.target.value; setPayload({ ...payload, asistentes: n }); }} className="rounded-lg border px-2 py-1.5 text-xs sm:col-span-2" />
+                  <input placeholder="Apellidos y Nombres" value={as.apellidosNombres} onChange={(e) => { const n = [...payload.asistentes]; n[idx].apellidosNombres = e.target.value; setPayload({ ...payload, asistentes: n }); }} className="rounded-lg border px-2 py-1.5 text-xs sm:col-span-6" />
+                  <button type="button" onClick={() => setPayload({ ...payload, asistentes: payload.asistentes.filter((_: any, i: number) => i !== idx) })} className="flex items-center justify-center rounded-lg border text-rose-600 hover:bg-rose-50 sm:col-span-1">
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Digital Signatures Panel */}
+      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div>
+          <h3 className="text-sm font-extrabold text-slate-900">Firmas Digitales (Celular / Mouse)</h3>
+          <p className="text-xs text-slate-500">
+            Las firmas confirmadas aquí se incrustarán automáticamente al descargar el documento.
+          </p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {meta.signatureSlots.map((slot) => {
+            const sig = signatures[slot.key];
+            const allowed = !isReadOnly && canSignSlot(slot.key, currentUser);
+            return (
+              <SignaturePad
+                key={slot.key}
+                label={slot.label}
+                signerName={
+                  sig?.name ||
+                  (allowed ? `Firmará como: ${currentUser.fullName}` : 'Reservado para rol autorizado')
+                }
+                existingDataUrl={sig?.dataUrl}
+                signedAt={sig?.signedAt}
+                savedUserSignature={currentUser.savedSignature}
+                disabled={!allowed}
+                onSave={(dataUrl, saveAsDefault) => handleSignatureSave(slot.key, slot.label, dataUrl, saveAsDefault)}
+              />
+            );
+          })}
+        </div>
+      </div>
+      </fieldset>
+    </div>
+  );
+};

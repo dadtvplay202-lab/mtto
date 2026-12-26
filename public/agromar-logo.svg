@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 76">
+  <rect width="260" height="76" rx="10" fill="#ffffff"/>
+  <circle cx="38" cy="38" r="26" fill="#15803d"/>
+  <path d="M25 44 C25 28, 38 18, 52 22 C49 36, 40 46, 25 44 Z" fill="#86efac"/>
+  <path d="M28 48 C35 38, 43 32, 50 26" stroke="#14532d" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  <text x="74" y="37" font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="26" fill="#15803d">agromar</text>
+  <text x="75" y="56" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="14" letter-spacing="2" fill="#475569">INDUSTRIAL S.A.</text>
+</svg>

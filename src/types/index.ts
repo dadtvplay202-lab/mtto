@@ -1,0 +1,192 @@
+export type UserRole =
+  | 'ADMIN'
+  | 'JEFE_PLANTA'
+  | 'JEFE_PRODUCCION'
+  | 'JEFE_MTTO'
+  | 'SUPERVISOR_MTTO'
+  | 'SUPERVISOR_PROYECTOS'
+  | 'MECANICO'
+  | 'ELECTRICISTA'
+  | 'ELECTRONICO'
+  | 'FRIGORISTA'
+  | 'MAQUINISTA'
+  | 'CALDERISTA'
+  | 'MONTACARGUISTA'
+  | 'CALIDAD';
+
+export interface User {
+  id: string;
+  username: string;
+  password?: string;
+  fullName: string;
+  role: UserRole;
+  specialty: string;
+  dni?: string;
+  phone?: string;
+  active: boolean;
+  savedSignature?: string; // base64 PNG
+}
+
+export type ActivityStatus = 'TERMINADO' | 'PROCESO' | 'PENDIENTE' | 'EMERGENCIA' | 'PROGRAMADO';
+export type MaintenanceType = 'PREVENTIVO' | 'CORRECTIVO' | 'EMERGENCIA' | 'PREDICTIVO';
+
+export interface ActivityProgressEntry {
+  date: string;
+  percent: number;
+  technician: string;
+  note: string;
+}
+
+export interface ActivityPhotoItem {
+  dataUrl: string;
+  uploadedBy: string;
+  uploadedAt: string;
+}
+
+export interface ActivityPhotos {
+  inicio?: ActivityPhotoItem;
+  intermedio?: ActivityPhotoItem;
+  final?: ActivityPhotoItem;
+}
+
+export interface ActivityRecord {
+  id: string;
+  month: string; // e.g. '2026-12'
+  week: string;  // e.g. 'SEMANA N°4'
+  activity: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string;   // YYYY-MM-DD
+  line: string;
+  assignedPersonnel: string[]; // multiple technicians
+  observation: string;
+  purchaseService: string;
+  purchaseStatus: 'NO APLICA' | 'PENDIENTE' | 'EN COTIZACION' | 'COMPRADO' | 'EJECUTADO';
+  status: ActivityStatus;
+  maintenanceType: MaintenanceType;
+  progress?: number; // 0..100
+  progressLog?: ActivityProgressEntry[];
+  photos?: ActivityPhotos;
+  linkedFormId?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface Plan519Item {
+  id: string;
+  year: number;
+  month: number; // 1-12
+  activity: string;
+  line: string;
+  preventiveDays: number[]; // days 1..31
+  correctiveDays: number[]; // days 1..31
+  plannedCount: number;
+  sourceWorkOrderId?: string;
+}
+
+export type SignatureStatus = 'BORRADOR' | 'PENDIENTE_FIRMA' | 'APROBADO' | 'OBSERVADO';
+
+export interface DigitalSignature {
+  name: string;
+  roleLabel: string;
+  dataUrl: string; // base64 PNG
+  signedAt: string;
+}
+
+export interface OfficialFormMeta {
+  code: OfficialFormatCode;
+  name: string;
+  shortName: string;
+  docOrigin: string;
+  version: string;
+  editionDate: string;
+  approvedBy: string;
+  category: 'OPERACION' | 'INSPECCION_BRC' | 'ACTIVOS_PERSONAL';
+  frequency: string;
+  description: string;
+  signatureSlots: { key: 'realizado' | 'revisado' | 'calidad' | 'jefeProduccion' | 'gerenteAdmin'; label: string }[];
+}
+
+export type OfficialFormatCode =
+  | 'PH-R-505'
+  | 'PH-R-502'
+  | 'PH-R-503'
+  | 'PH-R-516'
+  | 'PH-R-509'
+  | 'PH-R-041'
+  | 'PH-R-513'
+  | 'PH-R-508'
+  | 'PH-R-504'
+  | 'PH-R-506'
+  | 'PH-R-518'
+  | 'PH-R-514'
+  | 'PH-R-515'
+  | 'PH-R-510'
+  | 'PH-R-511'
+  | 'PH-R-512'
+  | 'PH-R-001';
+
+export interface OfficialFormRecord {
+  id: string;
+  code: OfficialFormatCode;
+  correlative: string; // e.g. PH-R-505-2026-0001
+  date: string; // YYYY-MM-DD
+  line?: string;
+  equipment?: string;
+  title: string;
+  status: SignatureStatus;
+  createdById: string;
+  createdByName: string;
+  assignedUserIds?: string[];
+  assignedUserNames?: string[];
+  createdAt: string;
+  updatedAt: string;
+  payload: Record<string, any>; // format-specific structured fields
+  signatures: Partial<Record<'realizado' | 'revisado' | 'calidad' | 'jefeProduccion' | 'gerenteAdmin', DigitalSignature>>;
+}
+
+export interface PredictiveReading {
+  id: string;
+  date: string;
+  line: string;
+  equipment: string;
+  technicianName: string;
+  ampR?: number;
+  ampS?: number;
+  ampT?: number;
+  voltageRS?: number;
+  meggerMOhm?: number;
+  temperatureC?: number;
+  vibrationMmS?: number;
+  operatingHours?: number;
+  condition: 'NORMAL' | 'ALERTA' | 'CRITICO';
+  notes: string;
+}
+
+export interface EquipmentItem {
+  id: string;
+  code: string;
+  name: string;
+  line: string;
+  zone: string;
+  powerHp?: string;
+  criticality: 'ALTA' | 'MEDIA' | 'BAJA';
+  active: boolean;
+}
+
+export interface FormatMetaOverride {
+  docOrigin?: string;
+  version?: string;
+  editionDate?: string;
+  approvedBy?: string;
+}
+
+export interface AppDatabase {
+  users: User[];
+  equipment: EquipmentItem[];
+  lines?: string[];
+  formatOverrides?: Record<string, FormatMetaOverride>;
+  activities: ActivityRecord[];
+  plan519: Plan519Item[];
+  forms: OfficialFormRecord[];
+  predictive: PredictiveReading[];
+}

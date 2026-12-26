@@ -1,0 +1,16 @@
+{
+  "name": "Agromar Mtto Pro - Planta Huacho",
+  "short_name": "Agromar Mtto",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#15803d",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/agromar-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
