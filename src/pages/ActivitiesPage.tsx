@@ -1377,11 +1377,6 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                             <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
                               <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
                             </div>
-                            {a.progressLog && a.progressLog.length > 0 && (
-                              <span className="text-[9px] text-slate-400">
-                                {a.progressLog.length} reg. • últ. {a.progressLog[0].date}
-                              </span>
-                            )}
                           </div>
                         );
                       }
@@ -1404,11 +1399,6 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                               style={{ width: `${pct}%` }}
                             />
                           </div>
-                          {a.progressLog && a.progressLog.length > 0 && (
-                            <span className="text-[9px] text-slate-400">
-                              {a.progressLog.length} reg. • últ. {a.progressLog[0].date}
-                            </span>
-                          )}
                         </button>
                       );
                     })()}
