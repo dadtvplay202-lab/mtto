@@ -55,10 +55,27 @@ export const FORMAT_ALLOWED_ROLES: Record<OfficialFormatCode, UserRole[] | 'ALL'
   'PH-R-001': [], // Solo Supervisores y Jefaturas
 };
 
+export function getDefaultFormatsForUser(user: {
+  role: UserRole;
+  username: string;
+}): OfficialFormatCode[] {
+  if (isSupervisorUser(user)) {
+    return OFFICIAL_FORMATS.map((f) => f.code);
+  }
+  return OFFICIAL_FORMATS.filter((f) => {
+    const allowed = FORMAT_ALLOWED_ROLES[f.code];
+    return allowed === 'ALL' || allowed.includes(user.role);
+  }).map((f) => f.code);
+}
+
 export function canAccessFormat(
   code: OfficialFormatCode,
-  user: { role: UserRole; username: string }
+  user: { role: UserRole; username: string; allowedFormats?: OfficialFormatCode[] }
 ): boolean {
+  if (isAdminUser(user)) return true;
+  if (Array.isArray(user.allowedFormats)) {
+    return user.allowedFormats.includes(code);
+  }
   if (isSupervisorUser(user)) return true;
   const allowed = FORMAT_ALLOWED_ROLES[code];
   if (allowed === 'ALL') return true;

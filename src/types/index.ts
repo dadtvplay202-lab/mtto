@@ -25,6 +25,7 @@ export interface User {
   phone?: string;
   active: boolean;
   savedSignature?: string; // base64 PNG
+  allowedFormats?: OfficialFormatCode[]; // custom per-user format permissions
 }
 
 export type ActivityStatus = 'TERMINADO' | 'PROCESO' | 'PENDIENTE' | 'EMERGENCIA' | 'PROGRAMADO';

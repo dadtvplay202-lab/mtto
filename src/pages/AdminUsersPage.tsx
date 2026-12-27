@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Plus, Trash2, Users, Cpu, Eye, EyeOff, Pencil, Check, X, Layers, FileText } from 'lucide-react';
-import { EquipmentItem, FormatMetaOverride, User, UserRole } from '../types';
-import { OFFICIAL_FORMATS, ROLE_LABELS } from '../data/catalog';
+import { Plus, Trash2, Users, Cpu, Eye, EyeOff, Pencil, Check, X, Layers, FileText, ClipboardCheck, RotateCcw } from 'lucide-react';
+import { EquipmentItem, FormatMetaOverride, OfficialFormatCode, User, UserRole } from '../types';
+import { OFFICIAL_FORMATS, ROLE_LABELS, getDefaultFormatsForUser, isAdminUser } from '../data/catalog';
 
 const ALL_CONTROLLED_FORMATS = [
   ...OFFICIAL_FORMATS.map((f) => ({
@@ -46,6 +46,8 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
   onSaveFormatOverrides,
 }) => {
   const [tab, setTab] = useState<'users' | 'equipment' | 'lines' | 'formats'>('users');
+  const [permUserId, setPermUserId] = useState<string | null>(null);
+  const [permDraft, setPermDraft] = useState<OfficialFormatCode[]>([]);
   const [editingFmtCode, setEditingFmtCode] = useState<string | null>(null);
   const [editFmtForm, setEditFmtForm] = useState<FormatMetaOverride>({
     docOrigin: '',
@@ -455,6 +457,34 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
                         <td className="px-3 py-3 text-slate-600">{u.specialty}</td>
                         <td className="whitespace-nowrap px-3 py-3 text-right">
                           <div className="inline-flex items-center gap-1">
+                            {(() => {
+                              const isAdm = isAdminUser(u);
+                              const effectiveCount = isAdm
+                                ? OFFICIAL_FORMATS.length
+                                : Array.isArray(u.allowedFormats)
+                                ? u.allowedFormats.length
+                                : getDefaultFormatsForUser(u).length;
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPermUserId(u.id);
+                                    setPermDraft(
+                                      isAdm
+                                        ? OFFICIAL_FORMATS.map((f) => f.code)
+                                        : Array.isArray(u.allowedFormats)
+                                        ? [...u.allowedFormats]
+                                        : getDefaultFormatsForUser(u)
+                                    );
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-agromar-200 bg-agromar-50 px-2.5 py-1 text-[11px] font-bold text-agromar-800 hover:bg-agromar-100"
+                                  title="Seleccionar qué formatos oficiales puede llenar este usuario"
+                                >
+                                  <ClipboardCheck className="h-3.5 w-3.5" />
+                                  <span>Formatos ({effectiveCount}/{OFFICIAL_FORMATS.length})</span>
+                                </button>
+                              );
+                            })()}
                             <button
                               onClick={() => startEdit(u)}
                               className="rounded-lg p-1.5 text-slate-500 hover:bg-blue-50 hover:text-blue-700"
@@ -885,6 +915,173 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
           </div>
         </div>
       )}
+
+      {/* Per-User Official Formats Permission Modal */}
+      {permUserId && (() => {
+        const target = users.find((u) => u.id === permUserId);
+        if (!target) return null;
+        const isAdm = isAdminUser(target);
+
+        const toggleCode = (code: OfficialFormatCode) => {
+          if (isAdm) return;
+          setPermDraft((prev) =>
+            prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
+          );
+        };
+
+        const handleSavePerms = () => {
+          if (isAdm) {
+            setPermUserId(null);
+            return;
+          }
+          onSaveUsers(
+            users.map((u) =>
+              u.id === target.id ? { ...u, allowedFormats: [...permDraft] } : u
+            )
+          );
+          setPermUserId(null);
+        };
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/60 p-3 pt-4 backdrop-blur-xs sm:p-6 sm:pt-8"
+            onClick={() => setPermUserId(null)}
+          >
+            <div
+              className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-4">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-agromar-700 px-2.5 py-0.5 text-xs font-extrabold text-white">
+                      <ClipboardCheck className="h-3.5 w-3.5" /> Formatos Oficiales Permitidos
+                    </span>
+                    <span className="rounded-full bg-agromar-100 px-2.5 py-0.5 text-[11px] font-bold text-agromar-800">
+                      {ROLE_LABELS[target.role]}
+                    </span>
+                  </div>
+                  <h3 className="mt-1.5 text-base font-extrabold text-slate-900">{target.fullName}</h3>
+                  <p className="text-xs text-slate-500">
+                    Marca con un check (✓) los formatos que esta persona podrá ver y llenar desde su cuenta (<code>{target.username}</code>).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPermUserId(null)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                >
+                  <X className="h-4 w-4" /> Cerrar
+                </button>
+              </div>
+
+              {/* Body */}
+              <div className="flex-1 space-y-4 overflow-y-auto p-5">
+                {isAdm ? (
+                  <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-bold text-blue-900">
+                    El usuario <strong>{target.fullName}</strong> es Administrador del sistema y siempre tiene acceso completo a los {OFFICIAL_FORMATS.length} formatos oficiales.
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                    <span className="text-xs font-extrabold text-slate-700">
+                      Seleccionados: <span className="text-agromar-700">{permDraft.length}</span> de {OFFICIAL_FORMATS.length}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setPermDraft(OFFICIAL_FORMATS.map((f) => f.code))}
+                        className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                      >
+                        ✓ Marcar todos
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPermDraft([])}
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-100"
+                      >
+                        Quitar todos
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPermDraft(getDefaultFormatsForUser(target))}
+                        className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-800 hover:bg-blue-100"
+                      >
+                        <RotateCcw className="h-3 w-3" /> Por defecto del rol
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {OFFICIAL_FORMATS.map((fmt) => {
+                    const checked = isAdm || permDraft.includes(fmt.code);
+                    return (
+                      <button
+                        key={fmt.code}
+                        type="button"
+                        disabled={isAdm}
+                        onClick={() => toggleCode(fmt.code)}
+                        className={`flex items-start gap-3 rounded-xl border p-3 text-left transition ${
+                          checked
+                            ? 'border-agromar-500 bg-agromar-50/60 shadow-xs'
+                            : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                        } ${isAdm ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
+                      >
+                        <span
+                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
+                            checked
+                              ? 'border-agromar-700 bg-agromar-700 text-white'
+                              : 'border-slate-300 bg-white text-transparent'
+                          }`}
+                        >
+                          <Check className="h-3.5 w-3.5 stroke-[3]" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="rounded bg-agromar-100 px-1.5 py-0.5 text-[11px] font-extrabold text-agromar-800">
+                              {fmt.code}
+                            </span>
+                            <span className="truncate text-xs font-bold text-slate-900">{fmt.shortName}</span>
+                          </div>
+                          <p className="mt-1 line-clamp-2 text-[11px] text-slate-500">{fmt.description}</p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Footer */}
+              <div className="flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3.5">
+                <span className="text-xs font-semibold text-slate-500">
+                  {isAdm
+                    ? 'Acceso completo permanente (Administrador)'
+                    : `${permDraft.length} formato(s) habilitado(s) para ${target.fullName}`}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPermUserId(null)}
+                    className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                  >
+                    Cancelar
+                  </button>
+                  {!isAdm && (
+                    <button
+                      type="button"
+                      onClick={handleSavePerms}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-agromar-700 px-5 py-2 text-xs font-bold text-white hover:bg-agromar-800"
+                    >
+                      <Check className="h-4 w-4" /> Guardar Permisos
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };
