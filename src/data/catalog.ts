@@ -127,15 +127,23 @@ function normalizeText(str: string): string {
 
 export function isActivityAssignedToUser(
   assignedPersonnel: string[],
-  user: { fullName: string; username: string; role: UserRole }
+  user: { fullName: string; username: string; role: UserRole },
+  allUsers?: { username: string; fullName: string }[]
 ): boolean {
   if (isSupervisorUser(user)) return true;
 
-  const userTokens = new Set<string>();
   const normUser = normalizeText(user.username);
+  const normFull = normalizeText(user.fullName);
+  const otherUsernames = new Set(
+    (allUsers || [])
+      .map((u) => normalizeText(u.username))
+      .filter((un) => un && un !== normUser)
+  );
+
+  const userTokens = new Set<string>();
   if (normUser.length >= 3) userTokens.add(normUser);
 
-  normalizeText(user.fullName)
+  normFull
     .split(' ')
     .filter((w) => w.length >= 3)
     .forEach((w) => userTokens.add(w));
@@ -143,11 +151,24 @@ export function isActivityAssignedToUser(
   return assignedPersonnel.some((person) => {
     const normPerson = normalizeText(person);
     if (!normPerson) return false;
+
+    // 1. Exact username or full name match for this user
+    if (normPerson === normUser || normPerson === normFull) return true;
+
+    // 2. If this entry is the exact username of ANOTHER user (e.g. "anthony" vs "palma"), do not match here
+    if (otherUsernames.has(normPerson)) return false;
+
     const personWords = normPerson.split(' ');
     for (const token of userTokens) {
+      if (otherUsernames.has(token)) continue;
       if (personWords.includes(token) || normPerson === token) return true;
       // Handle minor typos like "tomy" vs "tommy"
-      if (token.length >= 4 && personWords.some((pw) => pw.length >= 4 && (pw.startsWith(token.slice(0, 4)) || token.startsWith(pw.slice(0, 4))))) {
+      if (
+        token.length >= 4 &&
+        personWords.some(
+          (pw) => pw.length >= 4 && (pw.startsWith(token.slice(0, 4)) || token.startsWith(pw.slice(0, 4)))
+        )
+      ) {
         return true;
       }
     }

@@ -51,7 +51,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const isSup = isSupervisorUser(user);
   const scopedActivities = isSup
     ? db.activities
-    : db.activities.filter((a) => isActivityAssignedToUser(a.assignedPersonnel, user));
+    : db.activities.filter((a) => isActivityAssignedToUser(a.assignedPersonnel, user, db.users));
   const scopedForms = isSup
     ? db.forms
     : db.forms.filter((f) => isFormVisibleToUser(f, user));

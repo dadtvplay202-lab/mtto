@@ -157,20 +157,31 @@ function resolveCanonicalPerson(raw: string, users: User[]): string {
   if (!norm) return '';
   if (norm === 'mantenimiento' || norm === 'mtto') return 'MANTENIMIENTO';
 
-  const rawWords = norm.split(' ');
+  // Pass 1: Exact username or exact fullName match across ALL users first
+  // (prevents "Anthony" from matching "Anthony Palma Collantes" before "Antony Farfan" whose username is "anthony")
   for (const u of users) {
     const uUser = normalizeNameStr(u.username);
     const uFull = normalizeNameStr(u.fullName);
-    const uWords = uFull.split(' ').filter((w) => w.length >= 3);
-    if (norm === uFull || norm === uUser) return formatShortUsername(u);
-    if (rawWords.length === 1 && rawWords[0].length >= 3) {
-      const token = rawWords[0];
-      if (uUser === token || uWords.includes(token)) return formatShortUsername(u);
+    if (norm === uUser || norm === uFull) return formatShortUsername(u);
+  }
+
+  const rawWords = norm.split(' ');
+  if (rawWords.length === 1 && rawWords[0].length >= 3) {
+    const token = rawWords[0];
+    // Pass 2: Exact word match in fullName
+    for (const u of users) {
+      const uWords = normalizeNameStr(u.fullName).split(' ').filter((w) => w.length >= 3);
+      if (uWords.includes(token)) return formatShortUsername(u);
+    }
+    // Pass 3: Prefix / minor typo fallback (e.g. "tomy" -> "tommy")
+    for (const u of users) {
+      const uWords = normalizeNameStr(u.fullName).split(' ').filter((w) => w.length >= 3);
       if (token.length >= 4 && uWords.some((uw) => uw.startsWith(token.slice(0, 4)) || token.startsWith(uw.slice(0, 4)))) {
         return formatShortUsername(u);
       }
     }
   }
+
   // Title-case unmatched external/legacy names so "romero" and "Romero" merge
   return raw
     .trim()
@@ -299,8 +310,8 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
 
   const visibleActivities = useMemo(() => {
     if (isSup) return activities;
-    return activities.filter((a) => isActivityAssignedToUser(a.assignedPersonnel, currentUser));
-  }, [activities, currentUser, isSup]);
+    return activities.filter((a) => isActivityAssignedToUser(a.assignedPersonnel, currentUser, users));
+  }, [activities, currentUser, isSup, users]);
 
   const availableMonths = useMemo(() => {
     const set = new Set<string>([getCurrentMonthYM()]);
