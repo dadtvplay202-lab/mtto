@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 import {
   LayoutDashboard,
   ClipboardList,
+  CalendarClock,
   CalendarRange,
-  Wrench,
   FileSpreadsheet,
   Activity,
   Users,
@@ -21,6 +21,7 @@ import { SignaturePad } from './SignaturePad';
 export type NavKey =
   | 'dashboard'
   | 'activities'
+  | 'preventive'
   | 'plan519'
   | 'ot505'
   | 'formats'
@@ -35,6 +36,7 @@ interface LayoutProps {
   onLogout: () => void;
   syncSource: 'api' | 'local';
   pendingSignaturesCount: number;
+  preventiveAlertsCount?: number;
   children: React.ReactNode;
 }
 
@@ -46,6 +48,7 @@ export const Layout: React.FC<LayoutProps> = ({
   onLogout,
   syncSource,
   pendingSignaturesCount,
+  preventiveAlertsCount = 0,
   children,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -61,7 +64,15 @@ export const Layout: React.FC<LayoutProps> = ({
       icon: <ClipboardList className="h-5 w-5" />,
     },
     ...(isSupervisor
-      ? [{ key: 'plan519' as NavKey, label: 'Plan PH-R-519', icon: <CalendarRange className="h-5 w-5" /> }]
+      ? [
+          {
+            key: 'preventive' as NavKey,
+            label: 'Preventivos',
+            icon: <CalendarClock className="h-5 w-5" />,
+            badge: preventiveAlertsCount > 0 ? preventiveAlertsCount : undefined,
+          },
+          { key: 'plan519' as NavKey, label: 'Plan PH-R-519', icon: <CalendarRange className="h-5 w-5" /> },
+        ]
       : []),
     {
       key: 'formats',

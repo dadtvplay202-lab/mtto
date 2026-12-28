@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AppDatabase, OfficialFormRecord, OfficialFormatCode, User } from './types';
+import { ActivityRecord, AppDatabase, OfficialFormRecord, OfficialFormatCode, Plan519Item, User } from './types';
 import { PLANT_LINES, isAdminUser } from './data/catalog';
 import { INITIAL_DB } from './data/seedData';
 import { loadDatabase, saveDatabase } from './services/api';
@@ -8,6 +8,7 @@ import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ActivitiesPage } from './pages/ActivitiesPage';
 import { Plan519Page } from './pages/Plan519Page';
+import { PreventivePage, advanceDateByFrequency, getPlanAlertStatus } from './pages/PreventivePage';
 import { FormatsHubPage } from './pages/FormatsHubPage';
 import { FormatEditorPage } from './pages/FormatEditorPage';
 import { PredictivePage } from './pages/PredictivePage';
@@ -15,21 +16,72 @@ import { AdminUsersPage } from './pages/AdminUsersPage';
 
 const SESSION_KEY = 'agromar_mtto_session_user_id';
 
+function getCurrentMonthYM(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function applyMonthEndRollover(db: AppDatabase): { db: AppDatabase; changed: boolean } {
+  const currentYM = getCurrentMonthYM();
+  let changed = false;
+  const nextActivities = (db.activities || []).map((a) => {
+    const actMonth = (a.month || (a.startDate ? a.startDate.slice(0, 7) : '')).slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(actMonth) || actMonth >= currentYM) return a;
+
+    // 1) PROGRAMADO de un mes ya finalizado -> pasa a PENDIENTE, sin fecha inicio/fin, al mes actual
+    if (a.status === 'PROGRAMADO') {
+      changed = true;
+      return {
+        ...a,
+        status: 'PENDIENTE' as const,
+        startDate: '',
+        endDate: '',
+        month: currentYM,
+      };
+    }
+
+    // 2) PENDIENTE de un mes ya finalizado -> pasa al mes siguiente/actual
+    if (a.status === 'PENDIENTE') {
+      changed = true;
+      return {
+        ...a,
+        month: currentYM,
+      };
+    }
+
+    // TERMINADO, PROCESO y EMERGENCIA no se tocan
+    return a;
+  });
+
+  if (!changed) return { db, changed: false };
+  return { db: { ...db, activities: nextActivities }, changed: true };
+}
+
 export default function App() {
   const [db, setDb] = useState<AppDatabase>(INITIAL_DB);
   const [syncSource, setSyncSource] = useState<'api' | 'local'>('local');
   const [loading, setLoading] = useState(true);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [activeNav, setActiveNav] = useState<NavKey>('dashboard');
-  const [editorTarget, setEditorTarget] = useState<{ code: OfficialFormatCode; recordId?: string } | null>(null);
+  const [editorTarget, setEditorTarget] = useState<{
+    code: OfficialFormatCode;
+    recordId?: string;
+    sourceActivity?: ActivityRecord;
+  } | null>(null);
 
   useEffect(() => {
-    loadDatabase().then(({ db: loaded, source }) => {
-      setDb(loaded);
-      setSyncSource(source);
+    loadDatabase().then(async ({ db: loaded, source }) => {
+      const { db: rolled, changed } = applyMonthEndRollover(loaded);
+      setDb(rolled);
+      if (changed) {
+        const savedSrc = await saveDatabase(rolled);
+        setSyncSource(savedSrc);
+      } else {
+        setSyncSource(source);
+      }
       const savedUid = localStorage.getItem(SESSION_KEY);
       if (savedUid) {
-        const found = loaded.users.find((u) => u.id === savedUid && u.active);
+        const found = rolled.users.find((u) => u.id === savedUid && u.active);
         if (found) setCurrentUser(found);
       }
       setLoading(false);
@@ -92,11 +144,111 @@ export default function App() {
     setEditorTarget({ code, recordId });
   };
 
+  const handleOpenFormatFromActivity = (activity: ActivityRecord, code: 'PH-R-505' | 'PH-R-502') => {
+    const existingId = code === 'PH-R-505' ? activity.linked505Id : activity.linked502Id;
+    if (existingId && db.forms.some((f) => f.id === existingId)) {
+      setEditorTarget({ code, recordId: existingId, sourceActivity: activity });
+    } else {
+      setEditorTarget({ code, sourceActivity: activity });
+    }
+  };
+
+  const handleSaveActivitiesWithPlanSync = (nextActivities: ActivityRecord[]) => {
+    const prevById = new Map(db.activities.map((a) => [a.id, a]));
+    let nextPlan519: Plan519Item[] = [...db.plan519];
+    let nextPreventivePlans = [...(db.preventivePlans || [])];
+    const normStr = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+    const todayIso = new Date().toISOString().slice(0, 10);
+
+    nextActivities.forEach((act) => {
+      const prev = prevById.get(act.id);
+      const justFinished = act.status === 'TERMINADO' && prev?.status !== 'TERMINADO';
+      if (!justFinished) return;
+
+      const execDate = (act.endDate || act.startDate || todayIso).slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(execDate)) return;
+
+      // Auto-actualizar fecha de vencimiento de cualquier plan preventivo coincidente
+      const actNorm = normStr(act.activity);
+      const actLineNorm = normStr(act.line || '');
+      nextPreventivePlans = nextPreventivePlans.map((plan) => {
+        if (!plan.active) return plan;
+        const planTaskNorm = normStr(plan.taskName);
+        const planEqNorm = normStr(plan.equipmentName);
+        const planLineNorm = normStr(plan.line || '');
+        const matchesPlan =
+          (planLineNorm === actLineNorm || !planLineNorm) &&
+          (actNorm.includes(planTaskNorm) ||
+            (planEqNorm.length >= 3 && actNorm.includes(planEqNorm) && act.maintenanceType === 'PREVENTIVO'));
+        if (!matchesPlan) return plan;
+        return {
+          ...plan,
+          lastDoneDate: execDate,
+          nextDueDate: advanceDateByFrequency(execDate, plan.frequency),
+        };
+      });
+      const [yStr, mStr, dStr] = execDate.split('-');
+      const year = Number(yStr);
+      const month = Number(mStr);
+      const day = Number(dStr);
+      if (!year || !month || !day) return;
+
+      const isCorr = act.maintenanceType === 'CORRECTIVO' || act.maintenanceType === 'EMERGENCIA';
+      const idx = nextPlan519.findIndex(
+        (p) =>
+          p.year === year &&
+          p.month === month &&
+          (p.sourceWorkOrderId === act.id ||
+            (normStr(p.activity) === normStr(act.activity) && normStr(p.line) === normStr(act.line)))
+      );
+
+      if (idx >= 0) {
+        const cur = nextPlan519[idx];
+        const prevDays = isCorr
+          ? cur.preventiveDays
+          : Array.from(new Set([...cur.preventiveDays, day])).sort((a, b) => a - b);
+        const corrDays = isCorr
+          ? Array.from(new Set([...cur.correctiveDays, day])).sort((a, b) => a - b)
+          : cur.correctiveDays;
+        nextPlan519[idx] = {
+          ...cur,
+          preventiveDays: prevDays,
+          correctiveDays: corrDays,
+          plannedCount: Math.max(cur.plannedCount, prevDays.length + corrDays.length),
+        };
+      } else {
+        nextPlan519.push({
+          id: `p519-act-${act.id}-${Date.now()}`,
+          year,
+          month,
+          activity: act.activity,
+          line: act.line || 'PLANTA',
+          preventiveDays: isCorr ? [] : [day],
+          correctiveDays: isCorr ? [day] : [],
+          plannedCount: 1,
+          sourceWorkOrderId: act.id,
+        });
+      }
+    });
+
+    persist({ ...db, activities: nextActivities, plan519: nextPlan519, preventivePlans: nextPreventivePlans });
+  };
+
   const handleSaveForm = (record: OfficialFormRecord, syncToPlan519?: boolean) => {
     const exists = db.forms.some((f) => f.id === record.id);
     const nextForms = exists
       ? db.forms.map((f) => (f.id === record.id ? record : f))
       : [record, ...db.forms];
+
+    const srcActId = editorTarget?.sourceActivity?.id;
+    const nextActivities = srcActId
+      ? db.activities.map((a) => {
+          if (a.id !== srcActId) return a;
+          if (record.code === 'PH-R-505') return { ...a, linked505Id: record.id, linkedFormId: record.id };
+          if (record.code === 'PH-R-502') return { ...a, linked502Id: record.id };
+          return a;
+        })
+      : db.activities;
 
     let nextPlan519 = db.plan519;
     if (syncToPlan519 && record.code === 'PH-R-505') {
@@ -119,7 +271,7 @@ export default function App() {
       ];
     }
 
-    persist({ ...db, forms: nextForms, plan519: nextPlan519 });
+    persist({ ...db, forms: nextForms, activities: nextActivities, plan519: nextPlan519 });
     setEditorTarget(null);
   };
 
@@ -136,6 +288,11 @@ export default function App() {
   }
 
   const pendingSignaturesCount = db.forms.filter((f) => f.status !== 'APROBADO').length;
+  const nowLocal = new Date();
+  const todayLocalIso = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
+  const preventiveAlertsCount = (db.preventivePlans || []).filter(
+    (p) => p.active && getPlanAlertStatus(p, todayLocalIso).status !== 'AL_DIA'
+  ).length;
   const activeLines = db.lines && db.lines.length > 0 ? db.lines : PLANT_LINES;
   const formatOverrides = db.formatOverrides || {};
 
@@ -151,11 +308,13 @@ export default function App() {
       onLogout={handleLogout}
       syncSource={syncSource}
       pendingSignaturesCount={pendingSignaturesCount}
+      preventiveAlertsCount={preventiveAlertsCount}
     >
       {editorTarget ? (
         <FormatEditorPage
           code={editorTarget.code}
           existing={db.forms.find((f) => f.id === editorTarget.recordId)}
+          sourceActivity={editorTarget.sourceActivity}
           currentUser={currentUser}
           users={db.users}
           lines={activeLines}
@@ -178,7 +337,23 @@ export default function App() {
           users={db.users}
           lines={activeLines}
           currentUser={currentUser}
-          onSaveActivities={(activities) => persist({ ...db, activities })}
+          whatsappConfig={db.whatsappConfig}
+          onSaveActivities={handleSaveActivitiesWithPlanSync}
+          onSaveWhatsAppConfig={(whatsappConfig) => persist({ ...db, whatsappConfig })}
+          onOpenActivityFormat={handleOpenFormatFromActivity}
+        />
+      ) : activeNav === 'preventive' ? (
+        <PreventivePage
+          plans={db.preventivePlans || []}
+          equipment={db.equipment}
+          lines={activeLines}
+          users={db.users}
+          activities={db.activities}
+          forms={db.forms}
+          predictive={db.predictive}
+          currentUser={currentUser}
+          onSavePlans={(preventivePlans) => persist({ ...db, preventivePlans })}
+          onAddActivities={(newActs) => persist({ ...db, activities: [...newActs, ...db.activities] })}
         />
       ) : activeNav === 'plan519' ? (
         <Plan519Page
@@ -190,6 +365,7 @@ export default function App() {
       ) : activeNav === 'ot505' ? (
         <FormatsHubPage
           forms={db.forms}
+          users={db.users}
           currentUser={currentUser}
           formatOverrides={formatOverrides}
           onlyCode="PH-R-505"
@@ -200,6 +376,7 @@ export default function App() {
       ) : activeNav === 'formats' ? (
         <FormatsHubPage
           forms={db.forms}
+          users={db.users}
           currentUser={currentUser}
           formatOverrides={formatOverrides}
           canDelete={isAdminUser(currentUser)}

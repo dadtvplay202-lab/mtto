@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { ActivityRecord, FormatMetaOverride, OfficialFormRecord, Plan519Item } from '../types';
+import { ActivityRecord, FormatMetaOverride, OfficialFormRecord, Plan519Item, User } from '../types';
 import { FORMAT_BY_CODE, PH_R_505_TOOLS } from '../data/catalog';
 import { AGROMAR_LOGO_DATA_URL } from '../data/agromarLogo';
 
@@ -340,7 +340,8 @@ export async function exportPlan519Excel(
 
 export async function exportOfficialFormExcel(
   record: OfficialFormRecord,
-  metaOverride?: FormatMetaOverride
+  metaOverride?: FormatMetaOverride,
+  users?: User[]
 ) {
   const baseMeta = FORMAT_BY_CODE[record.code];
   const meta = {
@@ -605,6 +606,342 @@ export async function exportOfficialFormExcel(
     return;
   }
 
+  // === DEDICATED EXACT 1:1 LAYOUT FOR PH-R-505 ===
+  if (record.code === 'PH-R-505') {
+    const p = record.payload || {};
+    const boxBorder: Partial<ExcelJS.Borders> = {
+      top: { style: 'thin', color: { argb: 'FF0F172A' } },
+      left: { style: 'thin', color: { argb: 'FF0F172A' } },
+      bottom: { style: 'thin', color: { argb: 'FF0F172A' } },
+      right: { style: 'thin', color: { argb: 'FF0F172A' } },
+    };
+    const bottomLine: Partial<ExcelJS.Borders> = {
+      bottom: { style: 'thin', color: { argb: 'FF0F172A' } },
+    };
+
+    // Header Rows 1-5 (12 columns A..L)
+    ws.mergeCells('A1:C5');
+    ws.getCell('A1').value = '';
+    try {
+      const logoId = wb.addImage({ base64: AGROMAR_LOGO_DATA_URL, extension: 'png' });
+      ws.addImage(logoId, { tl: { col: 0.12, row: 0.18 }, ext: { width: 175, height: 64 } });
+    } catch {
+      ws.getCell('A1').value = 'agromar\nIndustrial';
+    }
+
+    ws.mergeCells('D1:H2');
+    ws.getCell('D1').value = 'SISTEMA DE GESTION DEL MANTENIMIENTO\nAGROMAR INDUSTRIAL S.A';
+    ws.getCell('D1').font = { bold: true, size: 10.5, color: { argb: 'FF0F172A' } };
+    ws.getCell('D1').alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+
+    ws.mergeCells('D3:H5');
+    ws.getCell('D3').value = 'MANTENIMIENTO DE EQUIPOS DE PLANTA';
+    ws.getCell('D3').font = { bold: true, size: 10.5, color: { argb: 'FF0F172A' } };
+    ws.getCell('D3').alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+
+    ws.mergeCells('I1:L5');
+    ws.getCell('I1').value = `Código: ${meta.code}\nEdición ${meta.version}\nFecha: ${meta.editionDate}\nDoc. Origen: ${meta.docOrigin}`;
+    ws.getCell('I1').font = { size: 9.5, color: { argb: 'FF0F172A' } };
+    ws.getCell('I1').alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+
+    for (let r = 1; r <= 5; r++) {
+      ws.getRow(r).height = 15;
+      for (let c = 1; c <= 12; c++) {
+        ws.getCell(r, c).border = darkBorder;
+      }
+    }
+
+    // Approval Strip Rows 6-8 (3 equal thirds: A:D, E:H, I:L) — editable in Personal y Equipos -> Ediciones
+    const supMttoName = metaOverride?.elaboratedBy || 'CARLOS FABIAN CAM LOPEZ';
+    const jefeMttoName = metaOverride?.reviewedBy || 'WILDER BENITES RAMOS';
+    const jefePlantaName = meta.approvedBy || 'GENARO CASTRO';
+
+    const approvalRows: [string, string, string][] = [
+      ['ELABORADO POR :', 'REVISADO POR :', 'APROBADO POR'],
+      ['SUPERVISOR DE MANTENIMIENTO', 'JEFE DE MANTENIMIENTO', 'JEFE DE PLANTA'],
+      [supMttoName.toUpperCase(), jefeMttoName.toUpperCase(), jefePlantaName.toUpperCase()],
+    ];
+    approvalRows.forEach((vals, idx) => {
+      const r = 6 + idx;
+      ws.getRow(r).height = 17;
+      ws.mergeCells(r, 1, r, 4);
+      ws.mergeCells(r, 5, r, 8);
+      ws.mergeCells(r, 9, r, 12);
+      ws.getCell(r, 1).value = vals[0];
+      ws.getCell(r, 5).value = vals[1];
+      ws.getCell(r, 9).value = vals[2];
+      for (let c = 1; c <= 12; c++) {
+        const cell = ws.getCell(r, c);
+        cell.border = darkBorder;
+        cell.font = { size: 9.5, bold: idx === 0, color: { argb: 'FF0F172A' } };
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      }
+    });
+
+    // Row 9 spacer, Row 10 Title
+    ws.getRow(9).height = 8;
+    ws.getRow(10).height = 20;
+    ws.mergeCells('A10:L10');
+    ws.getCell('A10').value = 'MANTENIMIENTO EQUIPOS DE PLANTA';
+    ws.getCell('A10').font = { bold: true, underline: true, size: 11, color: { argb: 'FF0F172A' } };
+    ws.getCell('A10').alignment = { horizontal: 'center', vertical: 'middle' };
+
+    // Row 12: TIPO:   PREVENTIVO [X]   CORRECTIVO [ ]
+    ws.getRow(11).height = 8;
+    ws.getRow(12).height = 20;
+    const tipoVal = String(p.tipo || 'PREVENTIVO').toUpperCase();
+    const isPrev = tipoVal.includes('PREV');
+    const isCorr = tipoVal.includes('CORR');
+
+    ws.getCell('E12').value = 'TIPO:';
+    ws.getCell('E12').font = { size: 9.5, bold: true };
+    ws.getCell('E12').alignment = { horizontal: 'right', vertical: 'middle' };
+
+    ws.mergeCells('F12:G12');
+    ws.getCell('F12').value = 'PREVENTIVO';
+    ws.getCell('F12').font = { size: 9.5 };
+    ws.getCell('F12').alignment = { horizontal: 'right', vertical: 'middle' };
+    ws.getCell('H12').value = isPrev ? 'X' : '';
+    ws.getCell('H12').font = { size: 10, bold: true };
+    ws.getCell('H12').alignment = { horizontal: 'center', vertical: 'middle' };
+    ws.getCell('H12').border = boxBorder;
+
+    ws.mergeCells('I12:K12');
+    ws.getCell('I12').value = 'CORRECTIVO';
+    ws.getCell('I12').font = { size: 9.5 };
+    ws.getCell('I12').alignment = { horizontal: 'right', vertical: 'middle' };
+    ws.getCell('L12').value = isCorr ? 'X' : '';
+    ws.getCell('L12').font = { size: 10, bold: true };
+    ws.getCell('L12').alignment = { horizontal: 'center', vertical: 'middle' };
+    ws.getCell('L12').border = boxBorder;
+
+    // Row 14: FECHA: _____  LINEA:  PULPAS [ ]  NARANJA [ ]  KION [ ]  PIÑA [ ]
+    ws.getRow(13).height = 8;
+    ws.getRow(14).height = 20;
+    const lineaVal = String(p.linea || record.line || '').toUpperCase();
+    const isPulpas = lineaVal.includes('PULPA') || lineaVal.includes('MARACUYA') || lineaVal.includes('MANGO');
+    const isNaranja = lineaVal.includes('NARANJA');
+    const isKion = lineaVal.includes('KION');
+    const isPina = lineaVal.includes('PIÑA') || lineaVal.includes('PINA');
+
+    ws.getCell('A14').value = 'FECHA:';
+    ws.getCell('A14').font = { size: 9.5, bold: true };
+    ws.getCell('A14').alignment = { horizontal: 'left', vertical: 'middle' };
+    ws.mergeCells('B14:C14');
+    ws.getCell('B14').value = record.date || '';
+    ws.getCell('B14').font = { size: 9.5, bold: true };
+    ws.getCell('B14').alignment = { horizontal: 'center', vertical: 'middle' };
+    ws.getCell('B14').border = bottomLine;
+    ws.getCell('C14').border = bottomLine;
+
+    ws.getCell('D14').value = 'LINEA:';
+    ws.getCell('D14').font = { size: 9.5, bold: true };
+    ws.getCell('D14').alignment = { horizontal: 'right', vertical: 'middle' };
+
+    const lineBoxes: { labelCol: number; boxCol: number; label: string; checked: boolean }[] = [
+      { labelCol: 5, boxCol: 6, label: 'PULPAS', checked: isPulpas },
+      { labelCol: 7, boxCol: 8, label: 'NARANJA', checked: isNaranja },
+      { labelCol: 9, boxCol: 10, label: 'KION', checked: isKion },
+      { labelCol: 11, boxCol: 12, label: 'PIÑA', checked: isPina },
+    ];
+    lineBoxes.forEach((lb) => {
+      const lCell = ws.getCell(14, lb.labelCol);
+      lCell.value = lb.label;
+      lCell.font = { size: 9 };
+      lCell.alignment = { horizontal: 'right', vertical: 'middle' };
+      const bCell = ws.getCell(14, lb.boxCol);
+      bCell.value = lb.checked ? 'X' : '';
+      bCell.font = { size: 10, bold: true };
+      bCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      bCell.border = boxBorder;
+    });
+
+    // Row 16: TRABAJOS A REALIZAR: ___________________________
+    ws.getRow(15).height = 8;
+    ws.getRow(16).height = 20;
+    ws.mergeCells('A16:C16');
+    ws.getCell('A16').value = 'TRABAJOS A REALIZAR:';
+    ws.getCell('A16').font = { size: 9.5, bold: true };
+    ws.getCell('A16').alignment = { horizontal: 'left', vertical: 'middle' };
+    ws.mergeCells('D16:L16');
+    ws.getCell('D16').value = `${p.trabajosARealizar || record.title || ''}${record.equipment ? ` (${record.equipment})` : ''}`;
+    ws.getCell('D16').font = { size: 9.5 };
+    ws.getCell('D16').alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+    for (let c = 4; c <= 12; c++) ws.getCell(16, c).border = bottomLine;
+
+    // Rows 18-23: DESCRIPCION DE LA TAREA A REALIZAR (5 ruled lines)
+    ws.getRow(17).height = 8;
+    ws.getRow(18).height = 18;
+    ws.mergeCells('A18:L18');
+    ws.getCell('A18').value = 'DESCRIPCION DE LA TAREA A REALIZAR:';
+    ws.getCell('A18').font = { size: 9.5, bold: true };
+    ws.getCell('A18').alignment = { horizontal: 'center', vertical: 'middle' };
+    for (let c = 1; c <= 12; c++) ws.getCell(18, c).border = bottomLine;
+
+    const rawDesc = String(p.descripcionTarea || '').trim();
+    const descLines: string[] = [];
+    if (rawDesc) {
+      const paragraphs = rawDesc.split(/\r?\n/);
+      paragraphs.forEach((para) => {
+        const words = para.split(/\s+/);
+        let cur = '';
+        words.forEach((w) => {
+          if ((cur + ' ' + w).trim().length > 105) {
+            if (cur) descLines.push(cur);
+            cur = w;
+          } else {
+            cur = (cur + ' ' + w).trim();
+          }
+        });
+        if (cur) descLines.push(cur);
+      });
+    }
+    for (let i = 0; i < 5; i++) {
+      const r = 19 + i;
+      ws.getRow(r).height = 18;
+      ws.mergeCells(r, 1, r, 12);
+      ws.getCell(r, 1).value = descLines[i] || '';
+      ws.getCell(r, 1).font = { size: 9 };
+      ws.getCell(r, 1).alignment = { horizontal: 'left', vertical: 'middle' };
+      for (let c = 1; c <= 12; c++) ws.getCell(r, c).border = bottomLine;
+    }
+
+    // Row 25: HERRAMIENTAS E INSUMOS A UTILIZAR ( MARCAR X )
+    ws.getRow(24).height = 8;
+    ws.getRow(25).height = 19;
+    ws.mergeCells('A25:L25');
+    ws.getCell('A25').value = 'HERRAMIENTAS E INSUMOS A UTILIZAR ( MARCAR X )';
+    ws.getCell('A25').font = { size: 9.5, bold: true };
+    ws.getCell('A25').alignment = { horizontal: 'center', vertical: 'middle' };
+    for (let c = 1; c <= 12; c++) ws.getCell(25, c).border = darkBorder;
+
+    const selectedTools: string[] = Array.isArray(p.herramientas) ? p.herramientas : [];
+    let rowCursor = 26;
+    for (let i = 0; i < PH_R_505_TOOLS.length; i += 3) {
+      const t1 = PH_R_505_TOOLS[i] || '';
+      const t2 = PH_R_505_TOOLS[i + 1] || '';
+      const t3 = PH_R_505_TOOLS[i + 2] || '';
+      ws.getRow(rowCursor).height = 16;
+
+      ws.mergeCells(rowCursor, 1, rowCursor, 3);
+      ws.getCell(rowCursor, 1).value = t1;
+      ws.getCell(rowCursor, 4).value = t1 && selectedTools.includes(t1) ? 'X' : '';
+
+      ws.mergeCells(rowCursor, 5, rowCursor, 7);
+      ws.getCell(rowCursor, 5).value = t2;
+      ws.getCell(rowCursor, 8).value = t2 && selectedTools.includes(t2) ? 'X' : '';
+
+      ws.mergeCells(rowCursor, 9, rowCursor, 11);
+      ws.getCell(rowCursor, 9).value = t3;
+      ws.getCell(rowCursor, 12).value = t3 && selectedTools.includes(t3) ? 'X' : '';
+
+      for (let c = 1; c <= 12; c++) {
+        const cell = ws.getCell(rowCursor, c);
+        const isMarkCol = c === 4 || c === 8 || c === 12;
+        cell.border = thinBorder;
+        cell.font = { size: 8, bold: isMarkCol };
+        cell.alignment = { horizontal: isMarkCol ? 'center' : 'left', vertical: 'middle' };
+      }
+      rowCursor++;
+    }
+
+    // OBSERVACIONES section
+    ws.getRow(rowCursor).height = 8;
+    rowCursor++;
+    ws.getRow(rowCursor).height = 18;
+    ws.mergeCells(rowCursor, 1, rowCursor, 12);
+    ws.getCell(rowCursor, 1).value = 'OBSERVACIONES :';
+    ws.getCell(rowCursor, 1).font = { size: 9.5, bold: true };
+    ws.getCell(rowCursor, 1).alignment = { horizontal: 'left', vertical: 'middle' };
+    rowCursor++;
+
+    ws.getRow(rowCursor).height = 17;
+    ws.getCell(rowCursor, 1).value = '#';
+    ws.mergeCells(rowCursor, 2, rowCursor, 3);
+    ws.getCell(rowCursor, 2).value = 'Fecha:';
+    ws.getCell(rowCursor, 4).value = 'Hora:';
+    ws.mergeCells(rowCursor, 5, rowCursor, 6);
+    ws.getCell(rowCursor, 5).value = 'Realizado por:';
+    ws.mergeCells(rowCursor, 7, rowCursor, 12);
+    ws.getCell(rowCursor, 7).value = 'Detalle:';
+    for (let c = 1; c <= 12; c++) {
+      const cell = ws.getCell(rowCursor, c);
+      cell.border = darkBorder;
+      cell.font = { size: 8.5, bold: true };
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+    }
+    rowCursor++;
+
+    const obsList: any[] = Array.isArray(p.observaciones) ? p.observaciones : [];
+    const obsRowCount = Math.max(4, obsList.length);
+    for (let i = 0; i < obsRowCount; i++) {
+      const o = obsList[i];
+      ws.getRow(rowCursor).height = 17;
+      ws.getCell(rowCursor, 1).value = o ? i + 1 : '';
+      ws.mergeCells(rowCursor, 2, rowCursor, 3);
+      ws.getCell(rowCursor, 2).value = o?.fecha || '';
+      ws.getCell(rowCursor, 4).value = o?.hora || '';
+      ws.mergeCells(rowCursor, 5, rowCursor, 6);
+      ws.getCell(rowCursor, 5).value = o?.realizadoPor || '';
+      ws.mergeCells(rowCursor, 7, rowCursor, 12);
+      ws.getCell(rowCursor, 7).value = o?.detalle || '';
+      for (let c = 1; c <= 12; c++) {
+        const cell = ws.getCell(rowCursor, c);
+        cell.border = thinBorder;
+        cell.font = { size: 8.5 };
+        cell.alignment = { horizontal: c <= 4 ? 'center' : 'left', vertical: 'middle', wrapText: true };
+      }
+      rowCursor++;
+    }
+
+    // Signatures Footer (REALIZADO POR, REVISADO POR, REV. CALIDAD)
+    ws.getRow(rowCursor).height = 10;
+    const sigRow = rowCursor + 1;
+    ws.getRow(sigRow).height = 52;
+    ws.getRow(sigRow + 1).height = 24;
+
+    const sigSlots505: { key: 'realizado' | 'revisado' | 'calidad'; label: string; c1: number; c2: number }[] = [
+      { key: 'realizado', label: 'REALIZADO POR:', c1: 1, c2: 4 },
+      { key: 'revisado', label: 'REVISADO POR:', c1: 5, c2: 8 },
+      { key: 'calidad', label: 'REV. CALIDAD:', c1: 9, c2: 12 },
+    ];
+    sigSlots505.forEach((slot) => {
+      ws.mergeCells(sigRow, slot.c1, sigRow, slot.c2);
+      ws.mergeCells(sigRow + 1, slot.c1, sigRow + 1, slot.c2);
+      const sig = record.signatures?.[slot.key];
+      for (let c = slot.c1; c <= slot.c2; c++) {
+        ws.getCell(sigRow, c).border = darkBorder;
+        ws.getCell(sigRow + 1, c).border = darkBorder;
+      }
+      const lblCell = ws.getCell(sigRow + 1, slot.c1);
+      lblCell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      lblCell.font = { bold: true, size: 8.5 };
+      lblCell.value = sig ? `${slot.label}\n${sig.name}` : slot.label;
+
+      if (sig?.dataUrl && sig.dataUrl.startsWith('data:image/png;base64,')) {
+        try {
+          const imgId = wb.addImage({ base64: sig.dataUrl, extension: 'png' });
+          ws.addImage(imgId, {
+            tl: { col: slot.c1 - 1 + 0.4, row: sigRow - 1 + 0.08 },
+            ext: { width: 130, height: 45 },
+          });
+        } catch {
+          ws.getCell(sigRow, slot.c1).value = `[Firmado: ${sig.name}]`;
+        }
+      }
+    });
+
+    ws.columns = [
+      { width: 11 }, { width: 11 }, { width: 11 }, { width: 5.5 },
+      { width: 11 }, { width: 11 }, { width: 11 }, { width: 5.5 },
+      { width: 11 }, { width: 11 }, { width: 11 }, { width: 5.5 },
+    ];
+
+    const buf = await wb.xlsx.writeBuffer();
+    downloadBuffer(buf, `${record.correlative || record.code}_${record.date}.xlsx`);
+    return;
+  }
+
   // Official Agromar Header (Rows 1-3)
   ws.mergeCells('A1:B3');
   ws.getCell('A1').value = '';
@@ -664,67 +1001,9 @@ export async function exportOfficialFormExcel(
 
   ws.addRow([]);
 
-  // Format-specific body
+  // Generic structured export for all other official formats (skip UI-only filter keys)
   const p = record.payload || {};
-
-  if (record.code === 'PH-R-505') {
-    const addSectionTitle = (txt: string) => {
-      const r = ws.addRow([txt]);
-      ws.mergeCells(r.number, 1, r.number, 8);
-      r.getCell(1).font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
-      r.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF15803D' } };
-      r.height = 20;
-    };
-
-    addSectionTitle(`TIPO: ${p.tipo || 'PREVENTIVO'}   |   EQUIPO: ${record.equipment || '-'}   |   LÍNEA: ${p.linea || record.line || '-'}`);
-    const rTrab = ws.addRow(['TRABAJOS A REALIZAR:', p.trabajosARealizar || record.title]);
-    ws.mergeCells(rTrab.number, 2, rTrab.number, 8);
-    rTrab.getCell(1).font = { bold: true, size: 9 };
-    rTrab.eachCell((c) => (c.border = thinBorder));
-
-    const rDesc = ws.addRow(['DESCRIPCIÓN DE TAREA:', p.descripcionTarea || '']);
-    ws.mergeCells(rDesc.number, 2, rDesc.number, 8);
-    rDesc.height = 48;
-    rDesc.getCell(1).font = { bold: true, size: 9 };
-    rDesc.getCell(2).alignment = { wrapText: true, vertical: 'top' };
-    rDesc.eachCell((c) => (c.border = thinBorder));
-
-    ws.addRow([]);
-    addSectionTitle('HERRAMIENTAS E INSUMOS UTILIZADOS (MARCADOS CON X)');
-    const selected: string[] = Array.isArray(p.herramientas) ? p.herramientas : [];
-    for (let i = 0; i < PH_R_505_TOOLS.length; i += 3) {
-      const t1 = PH_R_505_TOOLS[i] || '';
-      const t2 = PH_R_505_TOOLS[i + 1] || '';
-      const t3 = PH_R_505_TOOLS[i + 2] || '';
-      const row = ws.addRow([
-        t1, selected.includes(t1) ? 'X' : '',
-        t2, selected.includes(t2) ? 'X' : '',
-        '', t3, selected.includes(t3) ? 'X' : '', '',
-      ]);
-      row.eachCell((c, col) => {
-        c.font = { size: 8, bold: col === 2 || col === 4 || col === 7 };
-        c.border = thinBorder;
-        if (col === 2 || col === 4 || col === 7) c.alignment = { horizontal: 'center' };
-      });
-    }
-
-    if (Array.isArray(p.observaciones) && p.observaciones.length > 0) {
-      ws.addRow([]);
-      addSectionTitle('OBSERVACIONES');
-      const oh = ws.addRow(['#', 'FECHA', 'HORA', 'REALIZADO POR', 'DETALLE']);
-      ws.mergeCells(oh.number, 5, oh.number, 8);
-      oh.font = { bold: true, size: 9 };
-      p.observaciones.forEach((o: any, i: number) => {
-        const or = ws.addRow([i + 1, o.fecha || '', o.hora || '', o.realizadoPor || '', o.detalle || '']);
-        ws.mergeCells(or.number, 5, or.number, 8);
-        or.eachCell((c) => {
-          c.border = thinBorder;
-          c.font = { size: 9 };
-        });
-      });
-    }
-  } else {
-    // Generic structured export for all other 16 official formats (skip UI-only filter keys)
+  {
     const hiddenKeys = new Set(['zonaSeleccionada', 'zonaFiltro', 'tipoMantenimiento']);
     const entries = Object.entries(p).filter(([k]) => !hiddenKeys.has(k));
     entries.forEach(([key, val]) => {

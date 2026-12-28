@@ -7,6 +7,9 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   JEFE_MTTO: 'Jefe de Mantenimiento',
   SUPERVISOR_MTTO: 'Supervisor de Mantenimiento',
   SUPERVISOR_PROYECTOS: 'Supervisor de Proyectos',
+  PLANNER: 'Planner',
+  ING_ELECTRONICO: 'Ing. Electrónico',
+  INSTRUMENTISTA: 'Instrumentista',
   MECANICO: 'Técnico Mecánico',
   ELECTRICISTA: 'Técnico Electricista',
   ELECTRONICO: 'Técnico Electrónico',
@@ -24,6 +27,7 @@ export const SUPERVISOR_ROLES: UserRole[] = [
   'JEFE_MTTO',
   'SUPERVISOR_MTTO',
   'SUPERVISOR_PROYECTOS',
+  'PLANNER',
   'CALIDAD',
 ];
 
@@ -38,17 +42,17 @@ export function isSupervisorUser(user: { role: UserRole; username: string }): bo
 export const FORMAT_ALLOWED_ROLES: Record<OfficialFormatCode, UserRole[] | 'ALL'> = {
   'PH-R-505': 'ALL',
   'PH-R-502': 'ALL',
-  'PH-R-503': ['MECANICO', 'ELECTRICISTA', 'ELECTRONICO', 'FRIGORISTA'],
+  'PH-R-503': ['MECANICO', 'ELECTRICISTA', 'ELECTRONICO', 'ING_ELECTRONICO', 'INSTRUMENTISTA', 'FRIGORISTA'],
   'PH-R-516': ['MECANICO', 'FRIGORISTA', 'CALDERISTA', 'MAQUINISTA'],
   'PH-R-509': ['FRIGORISTA', 'MECANICO'],
   'PH-R-041': ['FRIGORISTA', 'MAQUINISTA', 'CALDERISTA'],
-  'PH-R-513': ['MECANICO', 'ELECTRICISTA', 'ELECTRONICO', 'FRIGORISTA', 'CALDERISTA'],
+  'PH-R-513': ['MECANICO', 'ELECTRICISTA', 'ELECTRONICO', 'ING_ELECTRONICO', 'INSTRUMENTISTA', 'FRIGORISTA', 'CALDERISTA'],
   'PH-R-508': ['MECANICO', 'MAQUINISTA'],
-  'PH-R-504': ['MECANICO', 'ELECTRICISTA', 'ELECTRONICO', 'FRIGORISTA', 'CALDERISTA'],
+  'PH-R-504': ['MECANICO', 'ELECTRICISTA', 'ELECTRONICO', 'ING_ELECTRONICO', 'INSTRUMENTISTA', 'FRIGORISTA', 'CALDERISTA'],
   'PH-R-506': ['MECANICO'],
   'PH-R-518': ['MECANICO'],
   'PH-R-514': [], // Solo Supervisores, Jefaturas y Calidad
-  'PH-R-515': ['ELECTRICISTA', 'ELECTRONICO'],
+  'PH-R-515': ['ELECTRICISTA', 'ELECTRONICO', 'ING_ELECTRONICO', 'INSTRUMENTISTA'],
   'PH-R-510': [], // Solo Supervisores y Jefaturas
   'PH-R-511': [], // Solo Supervisores y Jefaturas
   'PH-R-512': [], // Solo Supervisores y Jefaturas

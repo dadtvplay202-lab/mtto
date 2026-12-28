@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Save, FileSpreadsheet, FileText, Plus, Trash2, Check } from 'lucide-react';
-import { FormatMetaOverride, OfficialFormRecord, OfficialFormatCode, User } from '../types';
+import { ActivityRecord, FormatMetaOverride, OfficialFormRecord, OfficialFormatCode, User } from '../types';
 import {
   FORMAT_BY_CODE,
   PLANT_LINES,
@@ -24,6 +24,7 @@ import {
   PH_R_510_MACHINE_TYPES,
   ROLE_LABELS,
   canSignSlot,
+  isActivityAssignedToUser,
   isSupervisorUser,
 } from '../data/catalog';
 import { SignaturePad } from '../components/SignaturePad';
@@ -34,6 +35,7 @@ import { exportOfficialFormPdf } from '../services/exportPdf';
 interface FormatEditorPageProps {
   code: OfficialFormatCode;
   existing?: OfficialFormRecord;
+  sourceActivity?: ActivityRecord;
   currentUser: User;
   users: User[];
   lines: string[];
@@ -192,6 +194,7 @@ function buildDefaultPayload(code: OfficialFormatCode, user: User): Record<strin
 export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
   code,
   existing,
+  sourceActivity,
   currentUser,
   users,
   lines,
@@ -214,17 +217,52 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
   const isSup = isSupervisorUser(currentUser);
   const isReadOnly = Boolean(existing) && !isSup;
 
-  const [date, setDate] = useState(existing?.date || '');
-  const [line, setLine] = useState(existing?.line || '');
+  const mapLineToArea = (raw?: string): string => {
+    const up = (raw || '').toUpperCase();
+    if (up.includes('NARANJA')) return 'NARANJA';
+    if (up.includes('KION')) return 'KION';
+    if (up.includes('PIÑA') || up.includes('PINA')) return 'PIÑA';
+    if (up.includes('PULPA') || up.includes('MARACUYA') || up.includes('MANGO')) return 'PULPAS';
+    return raw || 'PULPAS';
+  };
+
+  const [date, setDate] = useState(existing?.date || sourceActivity?.startDate || (sourceActivity ? today : ''));
+  const [line, setLine] = useState(existing?.line || sourceActivity?.line || '');
   const [equipment, setEquipment] = useState(existing?.equipment || '');
-  const [title, setTitle] = useState(existing?.title || meta.shortName);
+  const [title, setTitle] = useState(existing?.title || sourceActivity?.activity || meta.shortName);
   const [assignedUserIds, setAssignedUserIds] = useState<string[]>(() => {
     if (existing?.assignedUserIds && existing.assignedUserIds.length > 0) return existing.assignedUserIds;
+    if (sourceActivity?.assignedPersonnel && sourceActivity.assignedPersonnel.length > 0) {
+      const matched = users
+        .filter((u) => u.active && !isSupervisorUser(u) && isActivityAssignedToUser(sourceActivity.assignedPersonnel, u, users))
+        .map((u) => u.id);
+      if (matched.length > 0) return matched;
+    }
     return isSupervisorUser(currentUser) ? [] : [currentUser.id];
   });
-  const [payload, setPayload] = useState<Record<string, any>>(
-    existing?.payload || buildDefaultPayload(code, currentUser)
-  );
+  const [payload, setPayload] = useState<Record<string, any>>(() => {
+    if (existing?.payload) return existing.payload;
+    const base = buildDefaultPayload(code, currentUser);
+    if (!sourceActivity) return base;
+    if (code === 'PH-R-505') {
+      const isCorr = sourceActivity.maintenanceType === 'CORRECTIVO' || sourceActivity.maintenanceType === 'EMERGENCIA';
+      return {
+        ...base,
+        tipo: isCorr ? 'CORRECTIVO' : 'PREVENTIVO',
+        linea: mapLineToArea(sourceActivity.line),
+        trabajosARealizar: sourceActivity.activity,
+        descripcionTarea: sourceActivity.observation || '',
+      };
+    }
+    if (code === 'PH-R-502') {
+      return {
+        ...base,
+        areaProceso: mapLineToArea(sourceActivity.line),
+        observaciones: `Post-mantenimiento: ${sourceActivity.activity}`,
+      };
+    }
+    return base;
+  });
   const [signatures, setSignatures] = useState(existing?.signatures || {});
   const [syncPlan519, setSyncPlan519] = useState(code === 'PH-R-505' && !existing);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -349,7 +387,7 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
         <div className="flex flex-wrap gap-2">
           {isSup && (
             <button
-              onClick={() => exportOfficialFormExcel(buildRecord(), metaOverride)}
+              onClick={() => exportOfficialFormExcel(buildRecord(), metaOverride, users)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
             >
               <FileSpreadsheet className="h-4 w-4" /> Excel
@@ -966,6 +1004,104 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
                   ))}
                 </tbody>
               </table>
+            </div>
+
+            {/* Observaciones PH-R-041 (#, Fecha, Hora, Realizado por, Detalle) */}
+            <div className="space-y-2 border-t border-slate-100 pt-3">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold uppercase text-slate-700">Observaciones</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const list = Array.isArray(payload.observaciones) ? payload.observaciones : [];
+                    setPayload({
+                      ...payload,
+                      observaciones: [
+                        ...list,
+                        {
+                          num: list.length + 1,
+                          fecha: date || today,
+                          hora: new Date().toTimeString().slice(0, 5),
+                          realizadoPor: currentUser.fullName,
+                          detalle: '',
+                        },
+                      ],
+                    });
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-200"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Agregar Observación
+                </button>
+              </div>
+              {Array.isArray(payload.observaciones) && payload.observaciones.length > 0 ? (
+                <div className="space-y-2">
+                  {payload.observaciones.map((obs: any, idx: number) => (
+                    <div key={idx} className="grid gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2 sm:grid-cols-12">
+                      <input
+                        type="date"
+                        value={obs.fecha || ''}
+                        onChange={(e) => {
+                          const next = [...payload.observaciones];
+                          next[idx] = { ...next[idx], fecha: e.target.value };
+                          setPayload({ ...payload, observaciones: next });
+                        }}
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs sm:col-span-2"
+                      />
+                      <input
+                        type="time"
+                        value={obs.hora || ''}
+                        onChange={(e) => {
+                          const next = [...payload.observaciones];
+                          next[idx] = { ...next[idx], hora: e.target.value };
+                          setPayload({ ...payload, observaciones: next });
+                        }}
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs sm:col-span-2"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Realizado por"
+                        value={obs.realizadoPor || ''}
+                        onChange={(e) => {
+                          const next = [...payload.observaciones];
+                          next[idx] = { ...next[idx], realizadoPor: e.target.value };
+                          setPayload({ ...payload, observaciones: next });
+                        }}
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs sm:col-span-3"
+                      />
+                      <div className="flex items-center gap-1 sm:col-span-5">
+                        <input
+                          type="text"
+                          placeholder="Detalle de la observación..."
+                          value={obs.detalle || ''}
+                          onChange={(e) => {
+                            const next = [...payload.observaciones];
+                            next[idx] = { ...next[idx], detalle: e.target.value };
+                            setPayload({ ...payload, observaciones: next });
+                          }}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = payload.observaciones
+                              .filter((_: any, i: number) => i !== idx)
+                              .map((o: any, i: number) => ({ ...o, num: i + 1 }));
+                            setPayload({ ...payload, observaciones: next });
+                          }}
+                          className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          title="Eliminar observación"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11px] italic text-slate-400">
+                  Sin observaciones registradas. Pulsa <strong>+ Agregar Observación</strong> si necesitas anotar alguna incidencia.
+                </p>
+              )}
             </div>
           </div>
         )}

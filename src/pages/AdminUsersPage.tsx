@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Trash2, Users, Cpu, Eye, EyeOff, Pencil, Check, X, Layers, FileText, ClipboardCheck, RotateCcw } from 'lucide-react';
+import { Plus, Trash2, Users, Cpu, Eye, EyeOff, Pencil, Check, X, Layers, FileText, ClipboardCheck, RotateCcw, Phone } from 'lucide-react';
 import { EquipmentItem, FormatMetaOverride, OfficialFormatCode, User, UserRole } from '../types';
 import { OFFICIAL_FORMATS, ROLE_LABELS, getDefaultFormatsForUser, isAdminUser } from '../data/catalog';
 
@@ -53,6 +53,8 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
     docOrigin: '',
     version: '',
     editionDate: '',
+    elaboratedBy: '',
+    reviewedBy: '',
     approvedBy: '',
   });
   const [newLineName, setNewLineName] = useState('');
@@ -64,6 +66,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
     fullName: '',
     username: '',
     password: '',
+    phone: '',
     role: 'MECANICO' as UserRole,
     specialty: '',
   });
@@ -75,6 +78,8 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
     fullName: '',
     username: '',
     password: '',
+    phone: '',
+    callmebotKey: '',
     role: 'MECANICO' as UserRole,
     specialty: '',
   });
@@ -116,12 +121,13 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
         fullName: newUser.fullName.trim(),
         username: normalizedNewUsername,
         password: newUser.password.trim(),
+        phone: newUser.phone.replace(/\D+/g, ''),
         role: newUser.role,
         specialty: newUser.specialty.trim() || ROLE_LABELS[newUser.role],
         active: true,
       },
     ]);
-    setNewUser({ fullName: '', username: '', password: '', role: 'MECANICO', specialty: '' });
+    setNewUser({ fullName: '', username: '', password: '', phone: '', role: 'MECANICO', specialty: '' });
   };
 
   const startEdit = (u: User) => {
@@ -131,6 +137,8 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
       fullName: u.fullName,
       username: u.username,
       password: u.password || '123',
+      phone: u.phone || '',
+      callmebotKey: u.callmebotKey || '',
       role: u.role,
       specialty: u.specialty || '',
     });
@@ -155,6 +163,8 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
               fullName: editForm.fullName.trim(),
               username: normEditUser,
               password: editForm.password.trim(),
+              phone: editForm.phone.replace(/\D+/g, ''),
+              callmebotKey: editForm.callmebotKey.trim() || undefined,
               role: editForm.role,
               specialty: editForm.specialty.trim() || ROLE_LABELS[editForm.role],
             }
@@ -275,7 +285,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
 
       {tab === 'users' ? (
         <div className="space-y-4">
-          <form onSubmit={addUser} autoComplete="off" className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-6">
+          <form onSubmit={addUser} autoComplete="off" className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-7">
             <input
               name="new_staff_fullname"
               autoComplete="off"
@@ -323,6 +333,15 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
                 {showNewPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
+            <input
+              name="new_staff_phone"
+              type="tel"
+              autoComplete="off"
+              placeholder="Celular (ej: 987654321)"
+              value={newUser.phone}
+              onChange={(e) => setNewUser({ ...newUser, phone: e.target.value.replace(/[^\d+\s-]/g, '') })}
+              className="rounded-xl border px-3 py-2 text-xs font-mono"
+            />
             <select
               value={newUser.role}
               onChange={(e) => setNewUser({ ...newUser, role: e.target.value as UserRole })}
@@ -355,6 +374,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
                     <th className="px-3 py-3">Nombre</th>
                     <th className="px-3 py-3">Usuario</th>
                     <th className="px-3 py-3">Contraseña</th>
+                    <th className="px-3 py-3">Celular / WhatsApp</th>
                     <th className="px-3 py-3">Rol / Cargo</th>
                     <th className="px-3 py-3">Especialidad</th>
                     <th className="px-3 py-3 text-right">Acciones</th>
@@ -388,9 +408,28 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
                               type="text"
                               value={editForm.password}
                               onChange={(e) => setEditForm({ ...editForm, password: e.target.value })}
-                              className="w-28 rounded-lg border border-agromar-500 bg-white px-2 py-1.5 font-mono text-xs font-bold"
+                              className="w-24 rounded-lg border border-agromar-500 bg-white px-2 py-1.5 font-mono text-xs font-bold"
                               placeholder="Nueva clave"
                             />
+                          </td>
+                          <td className="px-2 py-2">
+                            <div className="space-y-1">
+                              <input
+                                type="tel"
+                                value={editForm.phone}
+                                onChange={(e) => setEditForm({ ...editForm, phone: e.target.value.replace(/[^\d]/g, '') })}
+                                className="w-28 rounded-lg border border-emerald-400 bg-white px-2 py-1 font-mono text-xs font-bold"
+                                placeholder="987654321"
+                              />
+                              <input
+                                type="text"
+                                value={editForm.callmebotKey}
+                                onChange={(e) => setEditForm({ ...editForm, callmebotKey: e.target.value })}
+                                className="w-28 rounded-lg border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10px]"
+                                placeholder="Key CallMeBot (opc.)"
+                                title="Solo si usas CallMeBot gratis"
+                              />
+                            </div>
                           </td>
                           <td className="px-2 py-2">
                             <select
@@ -448,6 +487,15 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
                               {isPassVisible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                             </button>
                           </div>
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-3">
+                          {u.phone ? (
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2 py-1 font-mono text-xs font-bold text-emerald-800">
+                              <Phone className="h-3 w-3" /> {u.phone}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] font-medium text-amber-600">Sin celular</span>
+                          )}
                         </td>
                         <td className="px-3 py-3">
                           <span className="rounded-full bg-agromar-50 px-2.5 py-0.5 text-[11px] font-bold text-agromar-800">
@@ -790,7 +838,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
       ) : (
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-100 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-            Edita aquí el <strong>N° de Edición / Versión</strong>, <strong>Doc. Origen</strong>, <strong>Fecha de Edición</strong> o <strong>Aprobado por</strong> de cualquier formato oficial. Se actualiza al instante en pantalla, Excel y PDF.
+            Edita aquí el <strong>N° de Edición</strong>, <strong>Doc. Origen</strong>, <strong>Fecha de Edición</strong>, <strong>Elaborado por</strong>, <strong>Revisado por</strong> y <strong>Aprobado por</strong> de cualquier formato oficial. Se actualiza al instante en pantalla, Excel y PDF.
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -801,6 +849,8 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
                   <th className="px-3 py-3">Doc. Origen</th>
                   <th className="px-3 py-3 text-center">Edición N°</th>
                   <th className="px-3 py-3 text-center">Fecha Edición</th>
+                  <th className="px-3 py-3">Elaborado por</th>
+                  <th className="px-3 py-3">Revisado por</th>
                   <th className="px-3 py-3">Aprobado por</th>
                   <th className="px-3 py-3 text-right">Editar</th>
                 </tr>
@@ -812,6 +862,8 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
                     docOrigin: ov.docOrigin ?? base.docOrigin,
                     version: ov.version ?? base.version,
                     editionDate: ov.editionDate ?? base.editionDate,
+                    elaboratedBy: ov.elaboratedBy ?? 'Carlos Fabian Cam Lopez',
+                    reviewedBy: ov.reviewedBy ?? 'Wilder Benites Ramos',
                     approvedBy: ov.approvedBy ?? base.approvedBy,
                   };
                   const isEd = editingFmtCode === base.code;
@@ -825,14 +877,14 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
                           <input
                             value={editFmtForm.docOrigin || ''}
                             onChange={(e) => setEditFmtForm({ ...editFmtForm, docOrigin: e.target.value })}
-                            className="w-28 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-bold"
+                            className="w-24 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-bold"
                           />
                         </td>
                         <td className="px-2 py-2 text-center">
                           <input
                             value={editFmtForm.version || ''}
                             onChange={(e) => setEditFmtForm({ ...editFmtForm, version: e.target.value })}
-                            className="w-16 rounded-lg border border-agromar-500 bg-white px-2 py-1 text-center text-xs font-extrabold"
+                            className="w-14 rounded-lg border border-agromar-500 bg-white px-2 py-1 text-center text-xs font-extrabold"
                           />
                         </td>
                         <td className="px-2 py-2 text-center">
@@ -840,14 +892,28 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
                             value={editFmtForm.editionDate || ''}
                             onChange={(e) => setEditFmtForm({ ...editFmtForm, editionDate: e.target.value })}
                             placeholder="DD/MM/YYYY"
-                            className="w-28 rounded-lg border border-slate-300 bg-white px-2 py-1 text-center text-xs"
+                            className="w-24 rounded-lg border border-slate-300 bg-white px-2 py-1 text-center text-xs"
+                          />
+                        </td>
+                        <td className="px-2 py-2">
+                          <input
+                            value={editFmtForm.elaboratedBy || ''}
+                            onChange={(e) => setEditFmtForm({ ...editFmtForm, elaboratedBy: e.target.value })}
+                            className="w-40 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
+                          />
+                        </td>
+                        <td className="px-2 py-2">
+                          <input
+                            value={editFmtForm.reviewedBy || ''}
+                            onChange={(e) => setEditFmtForm({ ...editFmtForm, reviewedBy: e.target.value })}
+                            className="w-36 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
                           />
                         </td>
                         <td className="px-2 py-2">
                           <input
                             value={editFmtForm.approvedBy || ''}
                             onChange={(e) => setEditFmtForm({ ...editFmtForm, approvedBy: e.target.value })}
-                            className="w-36 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
+                            className="w-32 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
                           />
                         </td>
                         <td className="whitespace-nowrap px-3 py-2 text-right">
@@ -860,6 +926,8 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
                                     docOrigin: (editFmtForm.docOrigin || '').trim() || base.docOrigin,
                                     version: (editFmtForm.version || '').trim() || base.version,
                                     editionDate: (editFmtForm.editionDate || '').trim() || base.editionDate,
+                                    elaboratedBy: (editFmtForm.elaboratedBy || '').trim() || 'Carlos Fabian Cam Lopez',
+                                    reviewedBy: (editFmtForm.reviewedBy || '').trim() || 'Wilder Benites Ramos',
                                     approvedBy: (editFmtForm.approvedBy || '').trim() || base.approvedBy,
                                   },
                                 });
@@ -894,6 +962,8 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
                         </span>
                       </td>
                       <td className="px-3 py-3 text-center text-slate-600">{cur.editionDate}</td>
+                      <td className="px-3 py-3 text-slate-700">{cur.elaboratedBy}</td>
+                      <td className="px-3 py-3 text-slate-700">{cur.reviewedBy}</td>
                       <td className="px-3 py-3 text-slate-700">{cur.approvedBy}</td>
                       <td className="px-3 py-3 text-right">
                         <button

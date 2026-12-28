@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
   FileSpreadsheet,
@@ -13,10 +13,17 @@ import {
   Sparkles,
   Camera,
   Download,
+  MessageCircle,
+  Send,
+  Settings,
+  Bell,
+  ArrowRightCircle,
+  Play,
+  Pause,
 } from 'lucide-react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from 'recharts';
 import ExcelJS from 'exceljs';
-import { ActivityPhotos, ActivityRecord, ActivityStatus, MaintenanceType, User } from '../types';
+import { ActivityPhotos, ActivityRecord, ActivityStatus, MaintenanceType, User, WhatsAppNotifyConfig } from '../types';
 import { PLANT_LINES, isActivityAssignedToUser, isSupervisorUser } from '../data/catalog';
 import { exportActivitiesExcel } from '../services/exportExcel';
 import { exportActivitiesPdf, exportActivityPhotosPdf } from '../services/exportPdf';
@@ -26,7 +33,10 @@ interface ActivitiesPageProps {
   users: User[];
   lines: string[];
   currentUser: User;
+  whatsappConfig?: WhatsAppNotifyConfig;
   onSaveActivities: (next: ActivityRecord[]) => void;
+  onSaveWhatsAppConfig?: (cfg: WhatsAppNotifyConfig) => void;
+  onOpenActivityFormat?: (activity: ActivityRecord, code: 'PH-R-505' | 'PH-R-502') => void;
 }
 
 const MONTHS_ES_SHORT: Record<string, string> = {
@@ -39,6 +49,17 @@ function formatMonthLabel(ym: string): string {
   if (!ym || ym === 'ALL') return 'TODOS LOS MESES';
   const [y, m] = ym.split('-');
   return `${MONTHS_ES_SHORT[m] || m} ${y}`;
+}
+
+function getNextMonthYM(ym: string): string {
+  const [yStr, mStr] = ym.split('-');
+  let y = Number(yStr) || new Date().getFullYear();
+  let m = (Number(mStr) || 1) + 1;
+  if (m > 12) {
+    m = 1;
+    y += 1;
+  }
+  return `${y}-${String(m).padStart(2, '0')}`;
 }
 
 function getCellText(cell: ExcelJS.Cell): string {
@@ -54,9 +75,49 @@ function getCellText(cell: ExcelJS.Cell): string {
   return String(cell.text || '').trim();
 }
 
-const WEEKS = ['TODAS', 'SEMANA N°1', 'SEMANA N°2', 'SEMANA N°3', 'SEMANA N°4', 'SIN FECHA'];
+function formatTimerHMS(totalSec: number): string {
+  const s = Math.max(0, Math.floor(totalSec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+function getActivityElapsedSec(a: ActivityRecord, nowMs: number): number {
+  const base = a.timerElapsedSeconds || 0;
+  if (!a.timerRunningSince) return base;
+  const started = new Date(a.timerRunningSince).getTime();
+  if (isNaN(started)) return base;
+  return base + Math.max(0, Math.floor((nowMs - started) / 1000));
+}
+
+function finalizeTimerFields(a: ActivityRecord, nowMs: number, pauseReason?: string): Partial<ActivityRecord> {
+  const totalSec = getActivityElapsedSec(a, nowMs);
+  const techCount = Math.max(1, (a.assignedPersonnel || []).length);
+  const timerHours = Math.round(((totalSec / 3600) * techCount) * 10) / 10;
+  const nextHours = Math.max(a.hoursWorked || 0, timerHours);
+  return {
+    timerRunningSince: undefined,
+    timerElapsedSeconds: totalSec,
+    timerPauseReason: pauseReason,
+    hoursWorked: nextHours > 0 ? nextHours : a.hoursWorked,
+  };
+}
+
+function getTodayLocalISO(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function getTodayLocalES(): string {
+  const now = new Date();
+  return `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
+}
+
+const WEEKS = ['TODAS', 'HOY', 'SEMANA N°1', 'SEMANA N°2', 'SEMANA N°3', 'SEMANA N°4', 'SIN FECHA'];
 
 const WEEK_RANGES: Record<string, string> = {
+  HOY: `ACTIVIDADES DE HOY (${getTodayLocalES()})`,
   'SEMANA N°1': 'SEMANA N°1 (Días 01 - 07)',
   'SEMANA N°2': 'SEMANA N°2 (Días 08 - 14)',
   'SEMANA N°3': 'SEMANA N°3 (Días 15 - 21)',
@@ -258,7 +319,10 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
   users,
   lines,
   currentUser,
+  whatsappConfig,
   onSaveActivities,
+  onSaveWhatsAppConfig,
+  onOpenActivityFormat,
 }) => {
   const [selectedMonth, setSelectedMonth] = useState<string>(getCurrentMonthYM);
   const [selectedWeek, setSelectedWeek] = useState<string>(getCurrentWeekLabel);
@@ -273,13 +337,43 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
   const [customPerson, setCustomPerson] = useState('');
   const [progressTargetId, setProgressTargetId] = useState<string | null>(null);
   const [progressPercent, setProgressPercent] = useState<number>(0);
+  const [progressHours, setProgressHours] = useState<string>('');
   const [progressNote, setProgressNote] = useState<string>('');
   const [progressDate, setProgressDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [progressStoppedProd, setProgressStoppedProd] = useState<boolean>(false);
+  const [progressDowntimeMin, setProgressDowntimeMin] = useState<number>(0);
+  const [progressEquipment, setProgressEquipment] = useState<string>('');
+  const [pauseTargetId, setPauseTargetId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [photoTargetId, setPhotoTargetId] = useState<string | null>(null);
   const [photoDraft, setPhotoDraft] = useState<ActivityPhotos>({});
   const [photoPendingFinish, setPhotoPendingFinish] = useState(false);
+  const [photoStoppedProd, setPhotoStoppedProd] = useState<boolean>(false);
+  const [photoDowntimeMin, setPhotoDowntimeMin] = useState<number>(0);
+  const [photoEquipment, setPhotoEquipment] = useState<string>('');
   const [photoUploadingSlot, setPhotoUploadingSlot] = useState<PhotoSlotKey | null>(null);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
+  const [waModalOpen, setWaModalOpen] = useState(false);
+  const [waTab, setWaTab] = useState<'today' | 'config'>('today');
+  const [waDate, setWaDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [waCfgDraft, setWaCfgDraft] = useState<WhatsAppNotifyConfig>({
+    enabled: whatsappConfig?.enabled ?? false,
+    sendHour: whatsappConfig?.sendHour || '07:00',
+    provider: whatsappConfig?.provider || 'wasender',
+    countryCode: whatsappConfig?.countryCode || '51',
+    wasenderApiKey: whatsappConfig?.wasenderApiKey || '',
+    wasenderUrl: whatsappConfig?.wasenderUrl || 'https://www.wasenderapi.com/api/send-message',
+    ultramsgInstanceId: whatsappConfig?.ultramsgInstanceId || '',
+    ultramsgToken: whatsappConfig?.ultramsgToken || '',
+    metaPhoneNumberId: whatsappConfig?.metaPhoneNumberId || '',
+    metaAccessToken: whatsappConfig?.metaAccessToken || '',
+    lastRunDate: whatsappConfig?.lastRunDate,
+    lastRunSummary: whatsappConfig?.lastRunSummary,
+  });
+  const [waTestStatus, setWaTestStatus] = useState<string>('');
+  const [waTestDetails, setWaTestDetails] = useState<{ user: string; phone?: string; status: string; tasks?: number; error?: string }[]>([]);
+  const [waTesting, setWaTesting] = useState(false);
+  const [configMenuOpen, setConfigMenuOpen] = useState(false);
   const [importMsg, setImportMsg] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
@@ -304,9 +398,143 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
     status: 'PROGRAMADO' as ActivityStatus,
     maintenanceType: 'PREVENTIVO' as MaintenanceType,
     week: 'SEMANA N°4',
+    hoursWorked: '',
   });
 
   const isSup = isSupervisorUser(currentUser);
+
+  // Live 1-second timer tick only while at least one activity has a running stopwatch
+  const hasRunningTimer = useMemo(
+    () => activities.some((a) => Boolean(a.timerRunningSince)),
+    [activities]
+  );
+  useEffect(() => {
+    if (!hasRunningTimer) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [hasRunningTimer]);
+
+  const handleStartTimer = (a: ActivityRecord) => {
+    if (!isSup && a.status === 'TERMINADO') return;
+    onSaveActivities(
+      activities.map((item) => {
+        if (item.id !== a.id) return item;
+        const nextStatus: ActivityStatus =
+          item.status === 'PROGRAMADO' || item.status === 'PENDIENTE' ? 'PROCESO' : item.status;
+        return {
+          ...item,
+          status: nextStatus,
+          timerRunningSince: new Date().toISOString(),
+          timerPauseReason: undefined,
+        };
+      })
+    );
+  };
+
+  const handleConfirmPause = (id: string, reason: string) => {
+    const now = Date.now();
+    onSaveActivities(
+      activities.map((item) => {
+        if (item.id !== id) return item;
+        return {
+          ...item,
+          ...finalizeTimerFields(item, now, reason),
+        };
+      })
+    );
+    setPauseTargetId(null);
+  };
+
+  const scheduledForWaDate = useMemo(() => {
+    const activeTechs = users.filter((u) => u.active && !isSupervisorUser(u));
+    const dayActs = activities.filter((a) => {
+      if (a.status === 'TERMINADO') return false;
+      const s = (a.startDate || '').slice(0, 10);
+      const e = (a.endDate || '').slice(0, 10);
+      if (!s) return false;
+      if (s === waDate) return true;
+      if (e && s <= waDate && e >= waDate) return true;
+      return false;
+    });
+
+    const [yyyy, mm, dd] = waDate.split('-');
+    const dateEs = dd && mm && yyyy ? `${dd}/${mm}/${yyyy}` : waDate;
+
+    return activeTechs
+      .map((u) => {
+        const tasks = dayActs.filter((a) => isActivityAssignedToUser(a.assignedPersonnel, u, users));
+        if (tasks.length === 0) return null;
+        const firstName = u.fullName.trim().split(/\s+/)[0] || u.username;
+        const linesMsg = [
+          '*AGROMAR INDUSTRIAL - MTTO PLANTA HUACHO*',
+          `Buenos días *${firstName}*, tienes *${tasks.length}* actividad(es) programada(s) para hoy (${dateEs}):`,
+          '',
+          ...tasks.map((t, i) => `${i + 1}. [${t.status}] ${t.activity} (Línea: ${t.line || '-'})`),
+          '',
+          'Ingresa al sistema para registrar tu avance y fotos.',
+        ];
+        const cc = (whatsappConfig?.countryCode || waCfgDraft.countryCode || '51').replace(/\D+/g, '');
+        const rawDigits = (u.phone || '').replace(/\D+/g, '');
+        const fullPhone = rawDigits
+          ? rawDigits.startsWith(cc) && rawDigits.length >= cc.length + 8
+            ? rawDigits
+            : `${cc}${rawDigits}`
+          : '';
+        return {
+          user: u,
+          tasks,
+          fullPhone,
+          message: linesMsg.join('\n'),
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }, [activities, users, waDate, whatsappConfig?.countryCode, waCfgDraft.countryCode]);
+
+  const openWaModal = () => {
+    setWaCfgDraft({
+      enabled: whatsappConfig?.enabled ?? false,
+      sendHour: whatsappConfig?.sendHour || '07:00',
+      provider: whatsappConfig?.provider || 'wasender',
+      countryCode: whatsappConfig?.countryCode || '51',
+      wasenderApiKey: whatsappConfig?.wasenderApiKey || '',
+      wasenderUrl: whatsappConfig?.wasenderUrl || 'https://www.wasenderapi.com/api/send-message',
+      ultramsgInstanceId: whatsappConfig?.ultramsgInstanceId || '',
+      ultramsgToken: whatsappConfig?.ultramsgToken || '',
+      metaPhoneNumberId: whatsappConfig?.metaPhoneNumberId || '',
+      metaAccessToken: whatsappConfig?.metaAccessToken || '',
+      lastRunDate: whatsappConfig?.lastRunDate,
+      lastRunSummary: whatsappConfig?.lastRunSummary,
+    });
+    setWaTestStatus('');
+    setWaTestDetails([]);
+    setWaModalOpen(true);
+  };
+
+  const handleSaveWaConfig = () => {
+    onSaveWhatsAppConfig?.(waCfgDraft);
+    setWaTestStatus('✓ Configuración de avisos 7:00 AM guardada correctamente.');
+  };
+
+  const handleTriggerAutoSendNow = async () => {
+    setWaTesting(true);
+    setWaTestStatus('');
+    setWaTestDetails([]);
+    try {
+      const res = await fetch(`/api/mtto-whatsapp-cron.php?force=1&date=${encodeURIComponent(waDate)}`);
+      const data = await res.json();
+      if (data.ok) {
+        const errTxt = Array.isArray(data.errors) && data.errors.length > 0 ? ` | Errores: ${data.errors.join('; ')}` : '';
+        setWaTestStatus(`✓ ${data.summary || `Enviados: ${data.sent}`}${errTxt}`);
+        if (Array.isArray(data.details)) setWaTestDetails(data.details);
+      } else {
+        setWaTestStatus(`⚠️ ${data.error || 'No se pudo ejecutar el envío automático.'}`);
+      }
+    } catch {
+      setWaTestStatus('⚠️ No se encontró /api/mtto-whatsapp-cron.php en el servidor. Sube ese archivo a la carpeta api/ de cPanel.');
+    } finally {
+      setWaTesting(false);
+    }
+  };
 
   const visibleActivities = useMemo(() => {
     if (isSup) return activities;
@@ -324,7 +552,16 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
   const monthLabel = formatMonthLabel(selectedMonth);
 
   const monthScoped = useMemo(() => {
+    const todayIso = getTodayLocalISO();
     return visibleActivities.filter((a) => {
+      if (selectedWeek === 'HOY') {
+        const s = (a.startDate || '').slice(0, 10);
+        const e = (a.endDate || '').slice(0, 10);
+        if (!s && !e) return false;
+        if (s === todayIso || e === todayIso) return true;
+        if (s && e && s <= todayIso && e >= todayIso) return true;
+        return false;
+      }
       const mMatch = selectedMonth === 'ALL' || a.month === selectedMonth;
       if (!mMatch) return false;
       if (selectedWeek === 'TODAS') return true;
@@ -458,6 +695,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
       status: 'PROGRAMADO',
       maintenanceType: 'PREVENTIVO',
       week: selectedWeek === 'TODAS' ? 'SEMANA N°4' : selectedWeek,
+      hoursWorked: '',
     });
     setShowForm(true);
     scrollToForm();
@@ -480,38 +718,124 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
       status: a.status,
       maintenanceType: a.maintenanceType || 'PREVENTIVO',
       week: a.week || 'SEMANA N°4',
+      hoursWorked: typeof a.hoursWorked === 'number' && a.hoursWorked > 0 ? String(a.hoursWorked) : '',
     });
     setShowForm(true);
     scrollToForm();
   };
 
+  const duplicateActivity = useMemo(() => {
+    if (!showForm || !form.activity.trim()) return null;
+    const candidateKey = buildActivityKey({
+      activity: form.activity,
+      startDate: form.startDate,
+      line: form.line,
+    });
+    return (
+      activities.find((a) => a.id !== editingId && buildActivityKey(a) === candidateKey) || null
+    );
+  }, [showForm, form.activity, form.startDate, form.line, activities, editingId]);
+
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.activity.trim()) return;
+    if (duplicateActivity) return;
     const monthVal = form.startDate ? form.startDate.slice(0, 7) : selectedMonth === 'ALL' ? '2026-12' : selectedMonth;
+    const todayIso = getTodayLocalISO();
+    const isTaskForToday = (act: { startDate?: string; endDate?: string; status: ActivityStatus }) => {
+      if (act.status === 'TERMINADO') return false;
+      const sDate = (act.startDate || '').slice(0, 10);
+      const eDate = (act.endDate || '').slice(0, 10);
+      return sDate === todayIso || (sDate !== '' && eDate !== '' && sDate <= todayIso && eDate >= todayIso);
+    };
+
+    const triggerInstantWhatsApp = (actPayload: ActivityRecord) => {
+      if (!whatsappConfig?.enabled || whatsappConfig.provider === 'manual') return;
+      if (!actPayload.assignedPersonnel || actPayload.assignedPersonnel.length === 0) return;
+      fetch('/api/mtto-whatsapp-cron.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'notify_single',
+          activity: actPayload,
+          users,
+          whatsappConfig,
+        }),
+      })
+        .then((r) => r.json())
+        .then((data) => {
+          if (data?.ok && !data.skipped) {
+            const parts: string[] = [];
+            const sentNames = Array.isArray(data.details)
+              ? data.details.filter((d: any) => d.status === 'enviado').map((d: any) => d.user)
+              : [];
+            if (sentNames.length > 0) {
+              parts.push(`WhatsApp enviado a: ${sentNames.join(', ')}`);
+            } else if (data.sent > 0) {
+              parts.push(`WhatsApp enviado a ${data.sent} técnico(s)`);
+            }
+            if (data.skippedNoPhone > 0) parts.push(`${data.skippedNoPhone} sin celular`);
+            if (Array.isArray(data.errors) && data.errors.length > 0) {
+              parts.push(`Errores: ${data.errors.join('; ')}`);
+            }
+            if (parts.length > 0) {
+              setImportMsg(`✓ Actividad para hoy guardada — ${parts.join(' | ')}`);
+              setTimeout(() => setImportMsg(''), 8000);
+            }
+          }
+        })
+        .catch(() => {
+          // Silencioso si está en modo local sin PHP
+        });
+    };
 
     if (editingId) {
-      onSaveActivities(
-        activities.map((a) =>
-          a.id === editingId
-            ? {
-                ...a,
-                month: monthVal,
-                week: form.week,
-                activity: form.activity.trim(),
-                startDate: form.startDate,
-                endDate: form.endDate,
-                line: form.line,
-                assignedPersonnel: form.assignedPersonnel.length > 0 ? form.assignedPersonnel : [currentUser.fullName],
-                observation: form.observation,
-                purchaseService: form.purchaseService,
-                purchaseStatus: form.purchaseStatus,
-                status: form.status,
-                maintenanceType: form.maintenanceType,
-              }
-            : a
-        )
-      );
+      const prevAct = activities.find((a) => a.id === editingId);
+      const nextAssigned = form.assignedPersonnel.length > 0 ? form.assignedPersonnel : [currentUser.fullName];
+      let updatedItem: ActivityRecord | null = null;
+      const nextList = activities.map((a) => {
+        if (a.id !== editingId) return a;
+        updatedItem = {
+          ...a,
+          month: monthVal,
+          week: form.week,
+          activity: form.activity.trim(),
+          startDate: form.startDate,
+          endDate: form.endDate,
+          line: form.line,
+          assignedPersonnel: nextAssigned,
+          observation: form.observation,
+          purchaseService: form.purchaseService,
+          purchaseStatus: form.purchaseStatus,
+          status: form.status,
+          maintenanceType: form.maintenanceType,
+          hoursWorked: form.hoursWorked !== '' ? Math.max(0, Number(form.hoursWorked) || 0) : a.hoursWorked,
+        };
+        return updatedItem;
+      });
+      onSaveActivities(nextList);
+
+      // Si al editar la actividad corresponde a HOY y cambió fecha, personal, descripción u observación, notificar a todos los asignados
+      if (updatedItem && isTaskForToday(updatedItem)) {
+        const wasForToday = prevAct ? isTaskForToday(prevAct) : false;
+        const prevKey = (prevAct?.assignedPersonnel || [])
+          .map((p) => resolveCanonicalPerson(p, users))
+          .sort()
+          .join('|');
+        const nextKey = nextAssigned
+          .map((p) => resolveCanonicalPerson(p, users))
+          .sort()
+          .join('|');
+        const detailsChanged =
+          !wasForToday ||
+          prevKey !== nextKey ||
+          (prevAct?.activity || '').trim() !== form.activity.trim() ||
+          (prevAct?.observation || '').trim() !== form.observation.trim();
+
+        if (detailsChanged) {
+          triggerInstantWhatsApp(updatedItem);
+        }
+      }
     } else {
       const newItem: ActivityRecord = {
         id: `act-${Date.now()}`,
@@ -527,10 +851,15 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
         purchaseStatus: form.purchaseStatus,
         status: form.status,
         maintenanceType: form.maintenanceType,
+        hoursWorked: form.hoursWorked !== '' ? Math.max(0, Number(form.hoursWorked) || 0) : undefined,
         createdBy: currentUser.fullName,
         createdAt: new Date().toISOString(),
       };
       onSaveActivities([newItem, ...activities]);
+
+      if (isTaskForToday(newItem)) {
+        triggerInstantWhatsApp(newItem);
+      }
     }
     setShowForm(false);
     setEditingId(null);
@@ -544,14 +873,21 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
   const openProgressModal = (a: ActivityRecord) => {
     setProgressTargetId(a.id);
     setProgressPercent(getProgress(a));
+    setProgressHours('');
     setProgressNote('');
     setProgressDate(new Date().toISOString().slice(0, 10));
+    setProgressStoppedProd(Boolean(a.stoppedProduction));
+    setProgressDowntimeMin(a.downtimeMinutes || 0);
+    setProgressEquipment(a.equipmentName || '');
   };
 
   const openPhotoModal = (a: ActivityRecord, requireFinish = false) => {
     setPhotoTargetId(a.id);
     setPhotoDraft({ ...(a.photos || {}) });
     setPhotoPendingFinish(requireFinish);
+    setPhotoStoppedProd(Boolean(a.stoppedProduction));
+    setPhotoDowntimeMin(a.downtimeMinutes || 0);
+    setPhotoEquipment(a.equipmentName || '');
     setPhotoUploadingSlot(null);
     setPhotoPreviewUrl(null);
   };
@@ -592,12 +928,18 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
       alert('Debes subir las 3 fotos (Inicio, Intermedio y Final) para marcar la tarea como TERMINADO.');
       return;
     }
+    const now = Date.now();
     onSaveActivities(
       activities.map((a) => {
         if (a.id !== photoTargetId) return a;
+        const timerUpdates = markFinished && a.timerRunningSince ? finalizeTimerFields(a, now) : {};
         return {
           ...a,
+          ...timerUpdates,
           photos: { ...photoDraft },
+          stoppedProduction: photoStoppedProd,
+          downtimeMinutes: photoStoppedProd ? Math.max(0, photoDowntimeMin) : 0,
+          equipmentName: photoEquipment.trim() || a.equipmentName,
           ...(markFinished ? { status: 'TERMINADO' as ActivityStatus, progress: 100 } : {}),
         };
       })
@@ -626,10 +968,15 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
         let nextStatus: ActivityStatus = a.status;
         if (pct >= 100) nextStatus = 'TERMINADO';
         else if (pct > 0 && (a.status === 'PROGRAMADO' || a.status === 'PENDIENTE')) nextStatus = 'PROCESO';
+        const addedHours = progressHours !== '' ? Math.max(0, Number(progressHours) || 0) : 0;
+        const timerUpdates = nextStatus === 'TERMINADO' && a.timerRunningSince ? finalizeTimerFields(a, Date.now()) : {};
+        const baseHours = timerUpdates.hoursWorked ?? a.hoursWorked ?? 0;
+        const nextTotalHours = Math.round((baseHours + addedHours) * 10) / 10;
         const nextLog = [
           {
             date: progressDate,
             percent: pct,
+            hours: addedHours > 0 ? addedHours : undefined,
             technician: currentUser.fullName,
             note: progressNote.trim() || `Avance actualizado al ${pct}%`,
           },
@@ -637,7 +984,12 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
         ];
         return {
           ...a,
+          ...timerUpdates,
           progress: pct,
+          hoursWorked: nextTotalHours > 0 ? nextTotalHours : a.hoursWorked,
+          stoppedProduction: progressStoppedProd,
+          downtimeMinutes: progressStoppedProd ? Math.max(0, progressDowntimeMin) : 0,
+          equipmentName: progressEquipment.trim() || a.equipmentName,
           status: nextStatus,
           progressLog: nextLog,
           observation: progressNote.trim() ? `[${progressDate} - ${pct}%] ${progressNote.trim()}` : a.observation,
@@ -654,11 +1006,13 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
       openPhotoModal(target, true);
       return;
     }
+    const now = Date.now();
     onSaveActivities(
       activities.map((a) =>
         a.id === id
           ? {
               ...a,
+              ...(status === 'TERMINADO' && a.timerRunningSince ? finalizeTimerFields(a, now) : {}),
               status,
               progress: status === 'TERMINADO' ? 100 : a.progress,
             }
@@ -802,6 +1156,50 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
     }
   };
 
+  const handleCloseMonth = () => {
+    if (selectedMonth === 'ALL') return;
+    const nextYM = getNextMonthYM(selectedMonth);
+    const inMonth = activities.filter((a) => {
+      const m = (a.month || (a.startDate ? a.startDate.slice(0, 7) : '')).slice(0, 7);
+      return m === selectedMonth;
+    });
+    const progCount = inMonth.filter((a) => a.status === 'PROGRAMADO').length;
+    const pendCount = inMonth.filter((a) => a.status === 'PENDIENTE').length;
+
+    if (progCount === 0 && pendCount === 0) {
+      setImportMsg(`✓ No hay tareas en PROGRAMADO ni PENDIENTE para trasladar desde ${formatMonthLabel(selectedMonth)}.`);
+      setTimeout(() => setImportMsg(''), 4500);
+      return;
+    }
+
+    const msg =
+      `¿Cerrar ${formatMonthLabel(selectedMonth)} y pasar al siguiente mes (${formatMonthLabel(nextYM)})?\n\n` +
+      `• ${progCount} tarea(s) en PROGRAMADO → pasarán a PENDIENTE (eliminando fecha inicio y fin) en ${formatMonthLabel(nextYM)}.\n` +
+      `• ${pendCount} tarea(s) en PENDIENTE → pasarán a ${formatMonthLabel(nextYM)}.\n\n` +
+      `(Las tareas en TERMINADO, PROCESO y EMERGENCIA se quedan igual).`;
+
+    if (!confirm(msg)) return;
+
+    const updated = activities.map((a) => {
+      const m = (a.month || (a.startDate ? a.startDate.slice(0, 7) : '')).slice(0, 7);
+      if (m !== selectedMonth) return a;
+      if (a.status === 'PROGRAMADO') {
+        return { ...a, status: 'PENDIENTE' as ActivityStatus, startDate: '', endDate: '', month: nextYM };
+      }
+      if (a.status === 'PENDIENTE') {
+        return { ...a, month: nextYM };
+      }
+      return a;
+    });
+
+    onSaveActivities(updated);
+    setSelectedMonth(nextYM);
+    setImportMsg(
+      `✓ Cierre de ${formatMonthLabel(selectedMonth)} completado: ${progCount} PROGRAMADO → PENDIENTE (sin fechas) y ${pendCount} PENDIENTE trasladados a ${formatMonthLabel(nextYM)}.`
+    );
+    setTimeout(() => setImportMsg(''), 6000);
+  };
+
   return (
     <div className="space-y-4">
       {/* Header Actions */}
@@ -832,13 +1230,74 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
               >
                 <Upload className="h-4 w-4 text-agromar-700" /> Importar Excel
               </button>
-              <button
-                onClick={handleRemoveDuplicates}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100"
-                title="Elimina actividades repetidas conservando los avances registrados"
-              >
-                <Sparkles className="h-4 w-4 text-amber-600" /> Quitar Duplicados
-              </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setConfigMenuOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                  title="Configuración de avisos WhatsApp, cierre de mes y limpieza de duplicados"
+                >
+                  <Settings className="h-4 w-4 text-slate-600" />
+                  <span>Configuración</span>
+                  {scheduledForWaDate.length > 0 && (
+                    <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                      {scheduledForWaDate.length}
+                    </span>
+                  )}
+                </button>
+                {configMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-30"
+                      onClick={() => setConfigMenuOpen(false)}
+                    />
+                    <div className="absolute right-0 z-40 mt-1.5 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfigMenuOpen(false);
+                          openWaModal();
+                        }}
+                        className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-bold text-slate-700 hover:bg-emerald-50 hover:text-emerald-900"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <MessageCircle className="h-4 w-4 text-emerald-600" />
+                          Avisos 7:00 AM (WhatsApp)
+                        </span>
+                        {scheduledForWaDate.length > 0 && (
+                          <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                            {scheduledForWaDate.length}
+                          </span>
+                        )}
+                      </button>
+                      {selectedMonth !== 'ALL' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfigMenuOpen(false);
+                            handleCloseMonth();
+                          }}
+                          className="flex w-full items-center gap-2 border-t border-slate-100 px-3.5 py-2.5 text-left text-xs font-bold text-slate-700 hover:bg-purple-50 hover:text-purple-900"
+                        >
+                          <ArrowRightCircle className="h-4 w-4 text-purple-600" />
+                          <span>Cerrar Mes ({monthLabel})</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfigMenuOpen(false);
+                          handleRemoveDuplicates();
+                        }}
+                        className="flex w-full items-center gap-2 border-t border-slate-100 px-3.5 py-2.5 text-left text-xs font-bold text-slate-700 hover:bg-amber-50 hover:text-amber-900"
+                      >
+                        <Sparkles className="h-4 w-4 text-amber-600" />
+                        <span>Quitar Duplicados</span>
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
             </>
           )}
           {isSup && (
@@ -878,6 +1337,25 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
         </div>
       )}
 
+      {/* Friendly Technician Motivation Strip */}
+      {!isSup && (() => {
+        const myDone = monthScoped.filter((a) => a.status === 'TERMINADO').length;
+        const myTotal = monthScoped.length;
+        const myHours = Math.round(monthScoped.reduce((s, a) => s + (a.hoursWorked || 0), 0) * 10) / 10;
+        const firstName = currentUser.fullName.trim().split(/\s+/)[0] || currentUser.username;
+        return (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50 px-4 py-2.5 text-xs">
+            <span className="font-extrabold text-emerald-900">
+              👋 ¡Buen trabajo {firstName}! Llevas <span className="text-emerald-700">{myDone} de {myTotal}</span> tareas terminadas
+              {myHours > 0 ? ` • ${myHours} h registradas` : ''}.
+            </span>
+            <span className="text-[11px] font-semibold text-emerald-800">
+              Usa <strong>▶ Iniciar</strong> al empezar una tarea para contar tus horas automáticamente.
+            </span>
+          </div>
+        );
+      })()}
+
       {/* Month & Week Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
         <div className="flex flex-wrap items-center gap-2">
@@ -897,41 +1375,24 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
             {WEEKS.map((w) => (
               <button
                 key={w}
-                onClick={() => setSelectedWeek(w)}
+                onClick={() => {
+                  setSelectedWeek(w);
+                  if (w === 'HOY') setSelectedMonth(getCurrentMonthYM());
+                }}
                 className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${
                   selectedWeek === w
-                    ? 'bg-[#2E75B6] text-white shadow-sm'
+                    ? w === 'HOY'
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'bg-[#2E75B6] text-white shadow-sm'
+                    : w === 'HOY'
+                    ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
-                {w}
+                {w === 'HOY' ? `HOY (${getTodayLocalES().slice(0, 5)})` : w}
               </button>
             ))}
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="relative">
-            <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar actividad, línea, técnico..."
-              className="w-52 rounded-xl border border-slate-200 py-1.5 pl-8 pr-2 text-xs"
-            />
-          </div>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold"
-          >
-            <option value="ALL">Todos ({monthScoped.length})</option>
-            <option value="TERMINADO">TERMINADO</option>
-            <option value="PROCESO">PROCESO</option>
-            <option value="PENDIENTE">PENDIENTE</option>
-            <option value="EMERGENCIA">EMERGENCIA</option>
-            <option value="PROGRAMADO">PROGRAMADO</option>
-          </select>
         </div>
       </div>
 
@@ -959,7 +1420,9 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                 required
                 value={form.activity}
                 onChange={(e) => setForm({ ...form, activity: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                className={`w-full rounded-xl border px-3 py-2 text-sm ${
+                  duplicateActivity ? 'border-rose-500 bg-rose-50/50 text-rose-900' : 'border-slate-300'
+                }`}
                 placeholder="Ej: Cambio de sellos rotativos del pasteurizador Contherm"
               />
             </div>
@@ -971,7 +1434,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                 onChange={(e) => setForm({ ...form, week: e.target.value })}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
               >
-                {WEEKS.filter((w) => w !== 'TODAS').map((w) => (
+                {WEEKS.filter((w) => w !== 'TODAS' && w !== 'HOY' && w !== 'SIN FECHA').map((w) => (
                   <option key={w} value={w}>{w}</option>
                 ))}
               </select>
@@ -1063,6 +1526,19 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                 <option value="EMERGENCIA">EMERGENCIA</option>
                 <option value="PREDICTIVO">PREDICTIVO</option>
               </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-600">HORAS HOMBRE (H-H)</label>
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                value={form.hoursWorked}
+                onChange={(e) => setForm({ ...form, hoursWorked: e.target.value })}
+                placeholder="Ej: 4.5"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
+              />
             </div>
 
             <div className="sm:col-span-2 lg:col-span-4 space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
@@ -1169,6 +1645,14 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
             </div>
           </div>
 
+          {duplicateActivity && (
+            <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-800">
+              ⚠️ Esta actividad ya existe en <strong>{duplicateActivity.line}</strong> para la fecha{' '}
+              <strong>{duplicateActivity.startDate || 'sin fecha'}</strong> (Estado: {duplicateActivity.status}).
+              No se permiten duplicados; cambia la fecha/línea o edita la actividad existente.
+            </div>
+          )}
+
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -1179,7 +1663,8 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
             </button>
             <button
               type="submit"
-              className="rounded-xl bg-agromar-700 px-5 py-2 text-xs font-bold text-white hover:bg-agromar-800"
+              disabled={Boolean(duplicateActivity)}
+              className="rounded-xl bg-agromar-700 px-5 py-2 text-xs font-bold text-white hover:bg-agromar-800 disabled:cursor-not-allowed disabled:opacity-45"
             >
               {editingId ? 'Guardar Cambios' : 'Guardar Actividad'}
             </button>
@@ -1251,8 +1736,33 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
         <div className="bg-[#92D050] px-4 py-2 text-center text-sm font-black tracking-wide text-slate-900">
           {selectedMonth === 'ALL' ? 'PROGRAMA DE ACTIVIDADES (TODOS LOS MESES)' : monthLabel}
         </div>
-        <div className="bg-[#2E75B6] px-4 py-1.5 text-xs font-extrabold text-white">
-          {WEEK_RANGES[selectedWeek] || selectedWeek}
+        <div className="grid grid-cols-1 items-center gap-2 bg-[#2E75B6] px-4 py-2 text-xs font-extrabold text-white md:grid-cols-[1fr_auto_1fr]">
+          <div>{WEEK_RANGES[selectedWeek] || selectedWeek}</div>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <div className="relative w-full sm:w-80 md:w-96">
+              <Search className="absolute left-3 top-2 h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar actividad, línea, técnico..."
+                className="w-full rounded-xl border border-white/30 bg-white py-1.5 pl-9 pr-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-white/60"
+              />
+            </div>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="rounded-xl border border-white/30 bg-white px-3 py-1.5 text-xs font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-white/60"
+            >
+              <option value="ALL">Todos ({filtered.length} / {monthScoped.length})</option>
+              <option value="TERMINADO">TERMINADO</option>
+              <option value="PROCESO">PROCESO</option>
+              <option value="PENDIENTE">PENDIENTE</option>
+              <option value="EMERGENCIA">EMERGENCIA</option>
+              <option value="PROGRAMADO">PROGRAMADO</option>
+            </select>
+          </div>
+          <div className="hidden md:block" />
         </div>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs">
@@ -1313,21 +1823,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                 <th className="border border-slate-300 px-2.5 py-2.5">OBSERVACIÓN</th>
                 <th className="border border-slate-300 px-2.5 py-2.5 text-center">ESTADO COMPRA/SERV.</th>
                 <th className="min-w-[108px] border border-slate-300 px-1.5 py-2.5 text-center">% AVANCE</th>
-                <th className="min-w-[126px] border border-slate-300 px-1.5 py-2 text-center">
-                  <div>ESTADO DE TAREA</div>
-                  <select
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
-                    className="mt-1 w-full rounded bg-white/95 px-1 py-0.5 text-[10px] font-bold text-slate-900"
-                  >
-                    <option value="ALL">Todos ({monthScoped.length})</option>
-                    <option value="TERMINADO">TERMINADO</option>
-                    <option value="PROCESO">PROCESO</option>
-                    <option value="PENDIENTE">PENDIENTE</option>
-                    <option value="EMERGENCIA">EMERGENCIA</option>
-                    <option value="PROGRAMADO">PROGRAMADO</option>
-                  </select>
-                </th>
+                <th className="min-w-[126px] border border-slate-300 px-1.5 py-2.5 text-center">ESTADO DE TAREA</th>
                 <th className="min-w-[132px] border border-slate-300 px-2 py-2.5 text-center">FOTOS / ACC.</th>
               </tr>
             </thead>
@@ -1378,39 +1874,86 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                           : a.status === 'PENDIENTE'
                           ? 'text-purple-800'
                           : 'text-blue-800';
+                      const elapsedSec = getActivityElapsedSec(a, nowMs);
+                      const isRunning = Boolean(a.timerRunningSince);
                       if (isLockedForTech) {
                         return (
                           <div className="flex w-full flex-col gap-1 p-1 text-left">
                             <div className="flex items-center justify-between text-[11px] font-extrabold">
                               <span className={textColor}>{pct}%</span>
-                              <span className="text-[9px] font-bold text-slate-400">Cerrado</span>
+                              <span className="text-[9px] font-bold text-slate-400">
+                                {a.hoursWorked ? `${a.hoursWorked}h` : 'Cerrado'}
+                              </span>
                             </div>
                             <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
                               <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
                             </div>
+                            {a.stoppedProduction && (a.downtimeMinutes || 0) > 0 && (
+                              <span className="text-[9px] font-bold text-rose-600">
+                                🔴 Parada {a.downtimeMinutes}m
+                              </span>
+                            )}
                           </div>
                         );
                       }
                       return (
-                        <button
-                          type="button"
-                          onClick={() => openProgressModal(a)}
-                          className="group flex w-full flex-col gap-1 rounded-lg p-1 text-left transition hover:bg-agromar-50"
-                          title="Clic para registrar avance del día"
-                        >
-                          <div className="flex items-center justify-between text-[11px] font-extrabold">
-                            <span className={textColor}>{pct}%</span>
-                            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-agromar-700 group-hover:underline">
-                              <TrendingUp className="h-3 w-3" /> Avance
-                            </span>
+                        <div className="flex w-full flex-col gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openProgressModal(a)}
+                            className="group flex w-full flex-col gap-1 rounded-lg p-1 text-left transition hover:bg-agromar-50"
+                            title="Clic para registrar avance, horas o parada de línea"
+                          >
+                            <div className="flex items-center justify-between text-[11px] font-extrabold">
+                              <span className={textColor}>{pct}%</span>
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-agromar-700 group-hover:underline">
+                                <TrendingUp className="h-3 w-3" /> Avance
+                              </span>
+                            </div>
+                            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                              <div
+                                className={`h-full rounded-full transition-all ${barColor}`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </button>
+
+                          {/* 1-Tap Didactic Stopwatch (Iniciar / Pausar) + Badges */}
+                          <div className="flex flex-wrap items-center justify-between gap-1 px-0.5">
+                            {a.status !== 'TERMINADO' &&
+                              (isRunning ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setPauseTargetId(a.id)}
+                                  className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-amber-900 ring-1 ring-amber-300 hover:bg-amber-200"
+                                  title="Trabajo en curso — Clic para pausar"
+                                >
+                                  <Pause className="h-2.5 w-2.5 animate-pulse text-amber-700" />
+                                  {formatTimerHMS(elapsedSec)}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleStartTimer(a)}
+                                  className="inline-flex items-center gap-0.5 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100"
+                                  title="Iniciar cronómetro y pasar a PROCESO"
+                                >
+                                  <Play className="h-2.5 w-2.5 fill-emerald-700" />
+                                  {elapsedSec > 0 ? 'Reanudar' : 'Iniciar'}
+                                </button>
+                              ))}
+                            {a.hoursWorked && a.hoursWorked > 0 && !isRunning && (
+                              <span className="text-[9px] font-extrabold text-teal-700">
+                                {a.hoursWorked}h
+                              </span>
+                            )}
+                            {a.stoppedProduction && (a.downtimeMinutes || 0) > 0 && (
+                              <span className="text-[9px] font-extrabold text-rose-600">
+                                🔴 {a.downtimeMinutes}m
+                              </span>
+                            )}
                           </div>
-                          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
-                            <div
-                              className={`h-full rounded-full transition-all ${barColor}`}
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                        </button>
+                        </div>
                       );
                     })()}
                   </td>
@@ -1465,6 +2008,42 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                             <Camera className="h-3.5 w-3.5" />
                             <span>{pCount}/3</span>
                           </button>
+                          {onOpenActivityFormat && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onOpenActivityFormat(a, 'PH-R-505')}
+                                className={`rounded-md border px-1.5 py-1 text-[10px] font-extrabold transition ${
+                                  a.linked505Id
+                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                                    : 'border-slate-200 bg-white text-slate-600 hover:border-agromar-400 hover:bg-agromar-50 hover:text-agromar-800'
+                                }`}
+                                title={
+                                  a.linked505Id
+                                    ? 'Abrir OT PH-R-505 vinculada'
+                                    : 'Generar OT PH-R-505 pre-llenada para esta tarea'
+                                }
+                              >
+                                505{a.linked505Id ? '✓' : ''}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onOpenActivityFormat(a, 'PH-R-502')}
+                                className={`rounded-md border px-1.5 py-1 text-[10px] font-extrabold transition ${
+                                  a.linked502Id
+                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                                    : 'border-slate-200 bg-white text-slate-600 hover:border-agromar-400 hover:bg-agromar-50 hover:text-agromar-800'
+                                }`}
+                                title={
+                                  a.linked502Id
+                                    ? 'Abrir Limpieza Post-Mtto PH-R-502 vinculada'
+                                    : 'Generar Limpieza Post-Mtto PH-R-502 pre-llenada para esta tarea'
+                                }
+                              >
+                                502{a.linked502Id ? '✓' : ''}
+                              </button>
+                            </>
+                          )}
                           {isSup && (
                             <>
                               <button
@@ -1572,7 +2151,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                   </p>
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid gap-3 sm:grid-cols-4">
                   <div>
                     <label className="mb-1 block text-xs font-bold text-slate-600">Fecha</label>
                     <input
@@ -1580,6 +2159,18 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                       value={progressDate}
                       onChange={(e) => setProgressDate(e.target.value)}
                       className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-600">Horas hoy (H-H)</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      value={progressHours}
+                      onChange={(e) => setProgressHours(e.target.value)}
+                      placeholder="Ej: 2.5"
+                      className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs font-bold"
                     />
                   </div>
                   <div className="sm:col-span-2">
@@ -1592,6 +2183,79 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                       className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
                     />
                   </div>
+                </div>
+
+                {/* ¿Detuvo producción? (2-second visual buttons) */}
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <label className="block text-xs font-extrabold text-slate-700">
+                    ¿Este trabajo detuvo producción?
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProgressStoppedProd(false);
+                        setProgressDowntimeMin(0);
+                      }}
+                      className={`rounded-xl border py-2 text-xs font-extrabold transition ${
+                        !progressStoppedProd
+                          ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      🟢 NO detuvo producción
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProgressStoppedProd(true);
+                        if (progressDowntimeMin === 0) setProgressDowntimeMin(30);
+                      }}
+                      className={`rounded-xl border py-2 text-xs font-extrabold transition ${
+                        progressStoppedProd
+                          ? 'border-rose-600 bg-rose-600 text-white shadow-sm'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      🔴 SÍ detuvo producción
+                    </button>
+                  </div>
+                  {progressStoppedProd && (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {[15, 30, 45, 60, 120].map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => setProgressDowntimeMin(m)}
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
+                              progressDowntimeMin === m
+                                ? 'border-rose-600 bg-rose-600 text-white'
+                                : 'border-slate-200 bg-white text-slate-700 hover:bg-rose-50'
+                            }`}
+                          >
+                            {m >= 60 ? `${m / 60} h (${m}m)` : `${m} min`}
+                          </button>
+                        ))}
+                        <input
+                          type="number"
+                          min={0}
+                          value={progressDowntimeMin || ''}
+                          onChange={(e) => setProgressDowntimeMin(Math.max(0, Number(e.target.value) || 0))}
+                          placeholder="Minutos"
+                          className="w-20 rounded-lg border border-rose-300 bg-white px-2 py-1 text-xs font-bold text-rose-900"
+                        />
+                        <span className="text-[11px] font-semibold text-slate-500">min</span>
+                      </div>
+                      <input
+                        type="text"
+                        value={progressEquipment}
+                        onChange={(e) => setProgressEquipment(e.target.value)}
+                        placeholder="Equipo afectado (ej: Votator, Pulpeadora, Contherm) — para MTTR/MTBF"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex justify-end gap-2">
@@ -1625,9 +2289,16 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                           <span className="font-semibold text-agromar-700">{entry.technician}</span>
                           <p className="text-slate-600">{entry.note}</p>
                         </div>
-                        <span className="shrink-0 rounded bg-blue-100 px-2 py-0.5 font-extrabold text-blue-800">
-                          {entry.percent}%
-                        </span>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {entry.hours && entry.hours > 0 && (
+                            <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-extrabold text-emerald-800">
+                              {entry.hours}h
+                            </span>
+                          )}
+                          <span className="rounded bg-blue-100 px-2 py-0.5 font-extrabold text-blue-800">
+                            {entry.percent}%
+                          </span>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1802,6 +2473,79 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                     );
                   })}
                 </div>
+                {/* ¿Detuvo producción? inside Photos/Finish Modal */}
+                {!isPhotoReadOnly && (photoPendingFinish || target.status !== 'TERMINADO') && (
+                  <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-slate-700">
+                        ¿Este trabajo detuvo producción?
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPhotoStoppedProd(false);
+                            setPhotoDowntimeMin(0);
+                          }}
+                          className={`rounded-lg border px-3 py-1 text-xs font-extrabold ${
+                            !photoStoppedProd
+                              ? 'border-emerald-600 bg-emerald-600 text-white'
+                              : 'border-slate-200 bg-white text-slate-600'
+                          }`}
+                        >
+                          🟢 NO
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPhotoStoppedProd(true);
+                            if (photoDowntimeMin === 0) setPhotoDowntimeMin(30);
+                          }}
+                          className={`rounded-lg border px-3 py-1 text-xs font-extrabold ${
+                            photoStoppedProd
+                              ? 'border-rose-600 bg-rose-600 text-white'
+                              : 'border-slate-200 bg-white text-slate-600'
+                          }`}
+                        >
+                          🔴 SÍ detuvo
+                        </button>
+                      </div>
+                    </div>
+                    {photoStoppedProd && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {[15, 30, 45, 60, 120].map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => setPhotoDowntimeMin(m)}
+                            className={`rounded-lg border px-2 py-1 text-[11px] font-bold ${
+                              photoDowntimeMin === m
+                                ? 'border-rose-600 bg-rose-600 text-white'
+                                : 'border-slate-200 bg-white text-slate-700'
+                            }`}
+                          >
+                            {m >= 60 ? `${m / 60}h` : `${m}m`}
+                          </button>
+                        ))}
+                        <input
+                          type="number"
+                          min={0}
+                          value={photoDowntimeMin || ''}
+                          onChange={(e) => setPhotoDowntimeMin(Math.max(0, Number(e.target.value) || 0))}
+                          placeholder="Min"
+                          className="w-16 rounded-lg border border-rose-300 bg-white px-2 py-1 text-xs font-bold text-rose-900"
+                        />
+                        <input
+                          type="text"
+                          value={photoEquipment}
+                          onChange={(e) => setPhotoEquipment(e.target.value)}
+                          placeholder="Equipo afectado (para MTTR/MTBF)"
+                          className="min-w-[180px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Footer */}
@@ -1847,6 +2591,394 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                     )}
                   </div>
                 )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* WhatsApp 7:00 AM Automatic & Manual Notifications Modal */}
+      {waModalOpen && isSup && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/60 p-3 pt-4 backdrop-blur-xs sm:p-6 sm:pt-8"
+          onClick={() => setWaModalOpen(false)}
+        >
+          <div
+            className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-0.5 text-xs font-extrabold text-white">
+                    <Bell className="h-3.5 w-3.5" /> Avisos Automáticos 7:00 AM (WhatsApp)
+                  </span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                      whatsappConfig?.enabled
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {whatsappConfig?.enabled ? 'Automático ACTIVO (07:00 AM)' : 'Automático pausado'}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  Envía WhatsApp solo a los técnicos que tengan actividades programadas o en proceso ese día.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWaModalOpen(false)}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" /> Cerrar
+              </button>
+            </div>
+
+            {/* Tabs */}
+            <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-5 py-2.5">
+              <button
+                type="button"
+                onClick={() => setWaTab('today')}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold ${
+                  waTab === 'today' ? 'bg-agromar-700 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                <Send className="h-3.5 w-3.5" /> Programados del Día ({scheduledForWaDate.length} técnicos)
+              </button>
+              <button
+                type="button"
+                onClick={() => setWaTab('config')}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold ${
+                  waTab === 'config' ? 'bg-agromar-700 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                <Settings className="h-3.5 w-3.5" /> Configurar Envío Automático 7:00 AM
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="flex-1 space-y-4 overflow-y-auto p-5">
+              {waTestStatus && (
+                <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-900">
+                  <div>{waTestStatus}</div>
+                  {waTestDetails.length > 0 && (
+                    <div className="space-y-1 border-t border-emerald-200 pt-2 text-[11px] font-medium">
+                      {waTestDetails.map((d, i) => (
+                        <div key={i} className="flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            <strong>{d.user}</strong> {d.phone ? `(+${d.phone})` : ''}
+                          </span>
+                          <span
+                            className={
+                              d.status === 'enviado'
+                                ? 'font-bold text-emerald-700'
+                                : d.status === 'error'
+                                ? 'font-bold text-rose-700'
+                                : 'text-amber-700'
+                            }
+                          >
+                            {d.status === 'enviado'
+                              ? '✓ Enviado'
+                              : d.status === 'error'
+                              ? `✗ Error: ${d.error}`
+                              : 'Sin celular en servidor'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {waTab === 'today' ? (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <div>
+                      <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">
+                        Consultar fecha de actividades
+                      </label>
+                      <input
+                        type="date"
+                        value={waDate}
+                        onChange={(e) => setWaDate(e.target.value)}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={waTesting || scheduledForWaDate.length === 0}
+                      onClick={handleTriggerAutoSendNow}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-agromar-700 px-4 py-2 text-xs font-bold text-white hover:bg-agromar-800 disabled:opacity-45"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      {waTesting ? 'Enviando vía API...' : 'Ejecutar Envío Automático Ahora (API)'}
+                    </button>
+                  </div>
+
+                  {scheduledForWaDate.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-slate-300 py-10 text-center text-xs text-slate-500">
+                      Ningún técnico tiene actividades pendientes/programadas para el <strong>{waDate}</strong>. No se enviará ningún mensaje ese día.
+                    </div>
+                  ) : (
+                    <div className="grid gap-3 md:grid-cols-2">
+                      {scheduledForWaDate.map((entry) => (
+                        <div
+                          key={entry.user.id}
+                          className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+                        >
+                          <div>
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <p className="text-sm font-extrabold text-slate-900">{entry.user.fullName}</p>
+                                <p className="text-[11px] text-slate-500">
+                                  {entry.tasks.length} actividad(es) programada(s)
+                                </p>
+                              </div>
+                              {entry.fullPhone ? (
+                                <span className="rounded-lg bg-emerald-50 px-2 py-1 font-mono text-[11px] font-bold text-emerald-800">
+                                  +{entry.fullPhone}
+                                </span>
+                              ) : (
+                                <span className="rounded-lg bg-rose-50 px-2 py-1 text-[10px] font-bold text-rose-700">
+                                  Sin celular (regístralo en Personal)
+                                </span>
+                              )}
+                            </div>
+
+                            <pre className="mt-3 whitespace-pre-wrap rounded-xl border border-slate-100 bg-slate-50 p-2.5 font-sans text-[11px] leading-relaxed text-slate-700">
+                              {entry.message}
+                            </pre>
+                          </div>
+
+                          <div className="mt-3 flex justify-end">
+                            {entry.fullPhone ? (
+                              <a
+                                href={`https://wa.me/${entry.fullPhone}?text=${encodeURIComponent(entry.message)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                              >
+                                <MessageCircle className="h-3.5 w-3.5" /> Enviar por WhatsApp (1 clic)
+                              </a>
+                            ) : (
+                              <span className="text-[11px] italic text-slate-400">
+                                Ve a Personal y Equipos → Personal para agregar su celular
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-3">
+                    <label className="flex items-center gap-2 text-xs font-extrabold text-slate-800 sm:col-span-3">
+                      <input
+                        type="checkbox"
+                        checked={waCfgDraft.enabled}
+                        onChange={(e) => setWaCfgDraft({ ...waCfgDraft, enabled: e.target.checked })}
+                        className="h-4 w-4 accent-emerald-600"
+                      />
+                      Activar envío automático diario a las 7:00 AM (solo si el técnico tiene actividades ese día)
+                    </label>
+
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-slate-600">Proveedor WhatsApp API</label>
+                      <select
+                        value={waCfgDraft.provider}
+                        onChange={(e) =>
+                          setWaCfgDraft({ ...waCfgDraft, provider: e.target.value as WhatsAppNotifyConfig['provider'] })
+                        }
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold"
+                      >
+                        <option value="wasender">WaSenderAPI (Recomendado — tu API)</option>
+                        <option value="ultramsg">UltraMsg</option>
+                        <option value="meta_cloud">Meta WhatsApp Cloud API (Oficial)</option>
+                        <option value="callmebot">CallMeBot (Gratis — 1 key por celular)</option>
+                        <option value="manual">Solo envío manual (1 clic)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-slate-600">Código País</label>
+                      <input
+                        value={waCfgDraft.countryCode}
+                        onChange={(e) => setWaCfgDraft({ ...waCfgDraft, countryCode: e.target.value.replace(/\D+/g, '') })}
+                        placeholder="51"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-xs font-bold"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-slate-600">Hora de Envío</label>
+                      <input
+                        type="time"
+                        value={waCfgDraft.sendHour}
+                        onChange={(e) => setWaCfgDraft({ ...waCfgDraft, sendHour: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+
+                    {waCfgDraft.provider === 'wasender' && (
+                      <>
+                        <div className="sm:col-span-2">
+                          <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                            WaSenderAPI Key (Bearer Token) *
+                          </label>
+                          <input
+                            type="password"
+                            value={waCfgDraft.wasenderApiKey || ''}
+                            onChange={(e) => setWaCfgDraft({ ...waCfgDraft, wasenderApiKey: e.target.value })}
+                            placeholder="Pega aquí tu API Key de WaSenderAPI"
+                            className="w-full rounded-xl border border-emerald-400 bg-white px-3 py-2 font-mono text-xs"
+                          />
+                        </div>
+                        <div className="sm:col-span-1">
+                          <label className="mb-1 block text-[11px] font-bold text-slate-600">Endpoint URL</label>
+                          <input
+                            value={waCfgDraft.wasenderUrl || 'https://www.wasenderapi.com/api/send-message'}
+                            onChange={(e) => setWaCfgDraft({ ...waCfgDraft, wasenderUrl: e.target.value })}
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-[11px]"
+                          />
+                        </div>
+                      </>
+                    )}
+
+                    {waCfgDraft.provider === 'ultramsg' && (
+                      <>
+                        <div className="sm:col-span-1">
+                          <label className="mb-1 block text-[11px] font-bold text-slate-600">UltraMsg Instance ID</label>
+                          <input
+                            value={waCfgDraft.ultramsgInstanceId || ''}
+                            onChange={(e) => setWaCfgDraft({ ...waCfgDraft, ultramsgInstanceId: e.target.value })}
+                            placeholder="Ej: instance12345"
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-xs"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="mb-1 block text-[11px] font-bold text-slate-600">UltraMsg Token</label>
+                          <input
+                            type="password"
+                            value={waCfgDraft.ultramsgToken || ''}
+                            onChange={(e) => setWaCfgDraft({ ...waCfgDraft, ultramsgToken: e.target.value })}
+                            placeholder="Token de tu instancia en ultramsg.com"
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-xs"
+                          />
+                        </div>
+                      </>
+                    )}
+
+                    {waCfgDraft.provider === 'meta_cloud' && (
+                      <>
+                        <div className="sm:col-span-1">
+                          <label className="mb-1 block text-[11px] font-bold text-slate-600">Meta Phone Number ID</label>
+                          <input
+                            value={waCfgDraft.metaPhoneNumberId || ''}
+                            onChange={(e) => setWaCfgDraft({ ...waCfgDraft, metaPhoneNumberId: e.target.value })}
+                            placeholder="Ej: 105432198765432"
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-xs"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="mb-1 block text-[11px] font-bold text-slate-600">Meta Permanent Access Token</label>
+                          <input
+                            type="password"
+                            value={waCfgDraft.metaAccessToken || ''}
+                            onChange={(e) => setWaCfgDraft({ ...waCfgDraft, metaAccessToken: e.target.value })}
+                            placeholder="EAAG..."
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-xs"
+                          />
+                        </div>
+                      </>
+                    )}
+
+                    {waCfgDraft.provider === 'callmebot' && (
+                      <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-[11px] text-blue-900 sm:col-span-3">
+                        <strong>Cómo activar CallMeBot (Gratis):</strong> Cada técnico debe enviar el mensaje{' '}
+                        <code>I allow callmebot to send me messages</code> por WhatsApp al <code>+34 644 71 98 38</code>;
+                        recibirá su <strong>API Key</strong> y la colocas en <strong>Personal y Equipos → Editar usuario</strong>.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* cPanel Cron Instructions */}
+                  <div className="rounded-xl border border-slate-200 bg-slate-900 p-4 text-xs text-slate-100">
+                    <p className="font-extrabold text-emerald-400">Comando Cron para cPanel (Todos los días a las 7:00 AM)</p>
+                    <p className="mt-1 text-[11px] text-slate-300">
+                      En cPanel → <strong>Trabajos Cron (Cron Jobs)</strong>: Minuto <code>0</code>, Hora <code>7</code>, Día <code>*</code>, Mes <code>*</code>, Día semana <code>*</code>:
+                    </p>
+                    <code className="mt-2 block overflow-x-auto rounded-lg bg-slate-800 p-2.5 font-mono text-[11px] text-amber-300">
+                      /usr/local/bin/php /home/dadtvpla/public_html/mtto/api/mtto-whatsapp-cron.php &gt;/dev/null 2&gt;&amp;1
+                    </code>
+                    {whatsappConfig?.lastRunSummary && (
+                      <p className="mt-2 text-[11px] text-emerald-300">
+                        Última ejecución registrada: <strong>{whatsappConfig.lastRunSummary}</strong>
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleSaveWaConfig}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-agromar-700 px-5 py-2.5 text-xs font-bold text-white hover:bg-agromar-800"
+                    >
+                      <Check className="h-4 w-4" /> Guardar Configuración
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pause Reason Quick Modal (1-tap) */}
+      {pauseTargetId && (() => {
+        const target = activities.find((a) => a.id === pauseTargetId);
+        if (!target) return null;
+        const elapsed = getActivityElapsedSec(target, nowMs);
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/50 p-4 pt-12"
+            onClick={() => setPauseTargetId(null)}
+          >
+            <div
+              className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mb-3 flex items-center justify-between">
+                <div>
+                  <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900">
+                    PAUSAR CRONÓMETRO • {formatTimerHMS(elapsed)}
+                  </span>
+                  <h3 className="mt-1 text-sm font-extrabold text-slate-900 line-clamp-2">{target.activity}</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPauseTargetId(null)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <p className="mb-2.5 text-xs text-slate-500">Elige el motivo de la pausa (1 toque):</p>
+              <div className="grid grid-cols-2 gap-2">
+                {['Espera repuesto', 'Producción', 'Almuerzo', 'Fin de turno'].map((reason) => (
+                  <button
+                    key={reason}
+                    type="button"
+                    onClick={() => handleConfirmPause(target.id, reason)}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-800 hover:border-amber-400 hover:bg-amber-50"
+                  >
+                    ⏸ {reason}
+                  </button>
+                ))}
               </div>
             </div>
           </div>

@@ -5,6 +5,9 @@ export type UserRole =
   | 'JEFE_MTTO'
   | 'SUPERVISOR_MTTO'
   | 'SUPERVISOR_PROYECTOS'
+  | 'PLANNER'
+  | 'ING_ELECTRONICO'
+  | 'INSTRUMENTISTA'
   | 'MECANICO'
   | 'ELECTRICISTA'
   | 'ELECTRONICO'
@@ -26,6 +29,7 @@ export interface User {
   active: boolean;
   savedSignature?: string; // base64 PNG
   allowedFormats?: OfficialFormatCode[]; // custom per-user format permissions
+  callmebotKey?: string; // optional free CallMeBot WhatsApp key
 }
 
 export type ActivityStatus = 'TERMINADO' | 'PROCESO' | 'PENDIENTE' | 'EMERGENCIA' | 'PROGRAMADO';
@@ -34,6 +38,7 @@ export type MaintenanceType = 'PREVENTIVO' | 'CORRECTIVO' | 'EMERGENCIA' | 'PRED
 export interface ActivityProgressEntry {
   date: string;
   percent: number;
+  hours?: number;
   technician: string;
   note: string;
 }
@@ -65,9 +70,18 @@ export interface ActivityRecord {
   status: ActivityStatus;
   maintenanceType: MaintenanceType;
   progress?: number; // 0..100
+  hoursWorked?: number; // total man-hours (H-H)
+  timerRunningSince?: string; // ISO timestamp when live timer started
+  timerElapsedSeconds?: number; // accumulated timer seconds
+  timerPauseReason?: string; // Repuesto | Producción | Almuerzo
+  stoppedProduction?: boolean; // ¿Detuvo producción?
+  downtimeMinutes?: number; // Minutos de parada de línea
+  equipmentName?: string; // Equipo para cálculo de MTTR / MTBF
   progressLog?: ActivityProgressEntry[];
   photos?: ActivityPhotos;
   linkedFormId?: string;
+  linked505Id?: string;
+  linked502Id?: string;
   createdBy: string;
   createdAt: string;
 }
@@ -178,7 +192,49 @@ export interface FormatMetaOverride {
   docOrigin?: string;
   version?: string;
   editionDate?: string;
+  elaboratedBy?: string;
+  reviewedBy?: string;
   approvedBy?: string;
+}
+
+export interface WhatsAppNotifyConfig {
+  enabled: boolean;
+  sendHour: string; // e.g. '07:00'
+  provider: 'wasender' | 'ultramsg' | 'meta_cloud' | 'callmebot' | 'manual';
+  countryCode: string; // default '51'
+  wasenderApiKey?: string;
+  wasenderUrl?: string;
+  ultramsgInstanceId?: string;
+  ultramsgToken?: string;
+  metaPhoneNumberId?: string;
+  metaAccessToken?: string;
+  lastRunDate?: string;
+  lastRunSummary?: string;
+}
+
+export type PreventiveFrequency =
+  | 'DIARIA'
+  | 'SEMANAL'
+  | 'QUINCENAL'
+  | 'MENSUAL'
+  | 'TRIMESTRAL'
+  | 'SEMESTRAL'
+  | 'ANUAL';
+
+export interface PreventivePlan {
+  id: string;
+  equipmentId?: string;
+  equipmentName: string;
+  line: string;
+  taskName: string;
+  frequency: PreventiveFrequency;
+  assignedPersonnel: string[];
+  estimatedHours?: number;
+  lastDoneDate?: string; // YYYY-MM-DD
+  nextDueDate: string; // YYYY-MM-DD
+  alertDaysBefore: number; // default 3
+  active: boolean;
+  notes?: string;
 }
 
 export interface AppDatabase {
@@ -186,6 +242,8 @@ export interface AppDatabase {
   equipment: EquipmentItem[];
   lines?: string[];
   formatOverrides?: Record<string, FormatMetaOverride>;
+  whatsappConfig?: WhatsAppNotifyConfig;
+  preventivePlans?: PreventivePlan[];
   activities: ActivityRecord[];
   plan519: Plan519Item[];
   forms: OfficialFormRecord[];

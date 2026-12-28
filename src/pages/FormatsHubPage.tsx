@@ -25,6 +25,7 @@ import { exportOfficialFormPdf } from '../services/exportPdf';
 
 interface FormatsHubPageProps {
   forms: OfficialFormRecord[];
+  users?: User[];
   currentUser: User;
   formatOverrides?: Record<string, FormatMetaOverride>;
   onlyCode?: OfficialFormatCode;
@@ -37,6 +38,7 @@ type DateFilterMode = 'ALL' | 'DAY' | 'MONTH' | 'RANGE';
 
 export const FormatsHubPage: React.FC<FormatsHubPageProps> = ({
   forms,
+  users = [],
   currentUser,
   formatOverrides = {},
   onlyCode,
@@ -302,7 +304,7 @@ export const FormatsHubPage: React.FC<FormatsHubPageProps> = ({
                     </button>
                     {isSup && (
                       <button
-                        onClick={() => exportOfficialFormExcel(rec, formatOverrides[rec.code])}
+                        onClick={() => exportOfficialFormExcel(rec, formatOverrides[rec.code], users)}
                         className="rounded-lg bg-emerald-50 p-1.5 text-emerald-700 hover:bg-emerald-100"
                         title="Descargar Excel (.xlsx)"
                       >
