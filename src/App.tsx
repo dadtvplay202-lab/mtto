@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityRecord, AppDatabase, MaterialRequest, OfficialFormRecord, OfficialFormatCode, Plan519Item, SparePartItem, SparePartUsage, User } from './types';
 import { PLANT_LINES, isAdminUser } from './data/catalog';
 import { INITIAL_DB } from './data/seedData';
@@ -60,6 +60,8 @@ function applyMonthEndRollover(db: AppDatabase): { db: AppDatabase; changed: boo
 
 export default function App() {
   const [db, setDb] = useState<AppDatabase>(INITIAL_DB);
+  const dbRef = useRef<AppDatabase>(INITIAL_DB);
+  const saveChainRef = useRef<Promise<void>>(Promise.resolve());
   const [syncSource, setSyncSource] = useState<'api' | 'local'>('local');
   const [loading, setLoading] = useState(true);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -73,6 +75,7 @@ export default function App() {
   useEffect(() => {
     loadDatabase().then(async ({ db: loaded, source }) => {
       const { db: rolled, changed } = applyMonthEndRollover(loaded);
+      dbRef.current = rolled;
       setDb(rolled);
       if (changed) {
         const savedSrc = await saveDatabase(rolled);
@@ -89,10 +92,15 @@ export default function App() {
     });
   }, []);
 
-  const persist = async (next: AppDatabase) => {
+  const persist = async (nextOrUpdater: AppDatabase | ((prev: AppDatabase) => AppDatabase)) => {
+    const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(dbRef.current) : nextOrUpdater;
+    dbRef.current = next;
     setDb(next);
-    const src = await saveDatabase(next);
-    setSyncSource(src);
+    saveChainRef.current = saveChainRef.current.then(async () => {
+      const src = await saveDatabase(next);
+      setSyncSource(src);
+    });
+    await saveChainRef.current;
   };
 
   const handleLogin = (user: User) => {
@@ -130,15 +138,16 @@ export default function App() {
     const mapLine = (val?: string) =>
       val && val.trim().toUpperCase() === oldUpper ? newUpper : val;
 
-    persist({
-      ...db,
+    persist((prevDb) => ({
+      ...prevDb,
       lines: nextLines,
-      activities: db.activities.map((a) => ({ ...a, line: mapLine(a.line) || a.line })),
-      plan519: db.plan519.map((p) => ({ ...p, line: mapLine(p.line) || p.line })),
-      equipment: db.equipment.map((e) => ({ ...e, line: mapLine(e.line) || e.line })),
-      forms: db.forms.map((f) => ({ ...f, line: mapLine(f.line) })),
-      predictive: db.predictive.map((pr) => ({ ...pr, line: mapLine(pr.line) || pr.line })),
-    });
+      activities: prevDb.activities.map((a) => ({ ...a, line: mapLine(a.line) || a.line })),
+      plan519: prevDb.plan519.map((p) => ({ ...p, line: mapLine(p.line) || p.line })),
+      equipment: prevDb.equipment.map((e) => ({ ...e, line: mapLine(e.line) || e.line })),
+      forms: prevDb.forms.map((f) => ({ ...f, line: mapLine(f.line) })),
+      predictive: prevDb.predictive.map((pr) => ({ ...pr, line: mapLine(pr.line) || pr.line })),
+      preventivePlans: (prevDb.preventivePlans || []).map((pl) => ({ ...pl, line: mapLine(pl.line) || pl.line })),
+    }));
   };
 
   const handleOpenFormat = (code: OfficialFormatCode, recordId?: string) => {
@@ -167,11 +176,14 @@ export default function App() {
     const nextCatalog = catalog.map((s) => ({ ...s }));
     const nextParts = parts.map((p) => {
       if (p.stockDeducted || !p.quantity || p.quantity <= 0) return p;
-      const idx = nextCatalog.findIndex(
-        (s) =>
-          (p.sparePartId && s.id === p.sparePartId) ||
-          (p.nisiraCode && s.nisiraCode.trim().toLowerCase() === p.nisiraCode.trim().toLowerCase())
-      );
+      const matchingCodes = p.nisiraCode
+        ? nextCatalog.map((s, i) => s.nisiraCode.trim().toLowerCase() === p.nisiraCode?.trim().toLowerCase() ? i : -1).filter((i) => i >= 0)
+        : [];
+      const idx = p.sparePartId
+        ? nextCatalog.findIndex((s) => s.id === p.sparePartId)
+        : matchingCodes.length === 1 ? matchingCodes[0] : -1;
+      // Un código presente en varios almacenes requiere elegir el registro concreto.
+      if (idx < 0) return p;
       let unitCost = p.unitCost;
       let sparePartId = p.sparePartId;
       if (idx >= 0) {
@@ -199,92 +211,94 @@ export default function App() {
   };
 
   const handleSaveActivitiesWithPlanSync = (nextActivities: ActivityRecord[]) => {
-    const prevById = new Map(db.activities.map((a) => [a.id, a]));
-    let nextPlan519: Plan519Item[] = [...db.plan519];
-    let nextPreventivePlans = [...(db.preventivePlans || [])];
-    let nextSpareParts = [...(db.spareParts || [])];
-    const normStr = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
-    const todayIso = new Date().toISOString().slice(0, 10);
+    persist((prevDb) => {
+      const prevById = new Map(prevDb.activities.map((a) => [a.id, a]));
+      let nextPlan519: Plan519Item[] = [...prevDb.plan519];
+      let nextPreventivePlans = [...(prevDb.preventivePlans || [])];
+      let nextSpareParts = [...(prevDb.spareParts || [])];
+      const normStr = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+      const todayIso = new Date().toISOString().slice(0, 10);
 
-    const processedActivities = nextActivities.map((act) => {
-      if (!act.usedParts || !act.usedParts.some((p) => !p.stockDeducted && p.quantity > 0)) return act;
-      const res = deductStockForParts(act.usedParts, nextSpareParts, todayIso, currentUser?.fullName || '');
-      nextSpareParts = res.nextCatalog;
-      return { ...act, usedParts: res.nextParts };
-    });
-
-    processedActivities.forEach((act) => {
-      const prev = prevById.get(act.id);
-      const justFinished = act.status === 'TERMINADO' && prev?.status !== 'TERMINADO';
-      if (!justFinished) return;
-
-      const execDate = (act.endDate || act.startDate || todayIso).slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(execDate)) return;
-
-      // Auto-actualizar fecha de vencimiento de cualquier plan preventivo coincidente
-      const actNorm = normStr(act.activity);
-      const actLineNorm = normStr(act.line || '');
-      nextPreventivePlans = nextPreventivePlans.map((plan) => {
-        if (!plan.active) return plan;
-        const planTaskNorm = normStr(plan.taskName);
-        const planEqNorm = normStr(plan.equipmentName);
-        const planLineNorm = normStr(plan.line || '');
-        const matchesPlan =
-          (planLineNorm === actLineNorm || !planLineNorm) &&
-          (actNorm.includes(planTaskNorm) ||
-            (planEqNorm.length >= 3 && actNorm.includes(planEqNorm) && act.maintenanceType === 'PREVENTIVO'));
-        if (!matchesPlan) return plan;
-        return {
-          ...plan,
-          lastDoneDate: execDate,
-          nextDueDate: advanceDateByFrequency(execDate, plan.frequency),
-        };
+      const processedActivities = nextActivities.map((act) => {
+        if (!act.usedParts || !act.usedParts.some((p) => !p.stockDeducted && p.quantity > 0)) return act;
+        const res = deductStockForParts(act.usedParts, nextSpareParts, todayIso, currentUser?.fullName || '');
+        nextSpareParts = res.nextCatalog;
+        return { ...act, usedParts: res.nextParts };
       });
-      const [yStr, mStr, dStr] = execDate.split('-');
-      const year = Number(yStr);
-      const month = Number(mStr);
-      const day = Number(dStr);
-      if (!year || !month || !day) return;
 
-      const isCorr = act.maintenanceType === 'CORRECTIVO' || act.maintenanceType === 'EMERGENCIA';
-      const idx = nextPlan519.findIndex(
-        (p) =>
-          p.year === year &&
-          p.month === month &&
-          (p.sourceWorkOrderId === act.id ||
-            (normStr(p.activity) === normStr(act.activity) && normStr(p.line) === normStr(act.line)))
-      );
+      processedActivities.forEach((act) => {
+        const prev = prevById.get(act.id);
+        const justFinished = act.status === 'TERMINADO' && prev?.status !== 'TERMINADO';
+        if (!justFinished) return;
 
-      if (idx >= 0) {
-        const cur = nextPlan519[idx];
-        const prevDays = isCorr
-          ? cur.preventiveDays
-          : Array.from(new Set([...cur.preventiveDays, day])).sort((a, b) => a - b);
-        const corrDays = isCorr
-          ? Array.from(new Set([...cur.correctiveDays, day])).sort((a, b) => a - b)
-          : cur.correctiveDays;
-        nextPlan519[idx] = {
-          ...cur,
-          preventiveDays: prevDays,
-          correctiveDays: corrDays,
-          plannedCount: Math.max(cur.plannedCount, prevDays.length + corrDays.length),
-        };
-      } else {
-        nextPlan519.push({
-          id: `p519-act-${act.id}-${Date.now()}`,
-          year,
-          month,
-          activity: act.activity,
-          line: act.line || 'PLANTA',
-          preventiveDays: isCorr ? [] : [day],
-          correctiveDays: isCorr ? [day] : [],
-          plannedCount: 1,
-          sourceWorkOrderId: act.id,
+        const execDate = (act.endDate || act.startDate || todayIso).slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(execDate)) return;
+
+        // Auto-actualizar fecha de vencimiento de cualquier plan preventivo coincidente
+        const actNorm = normStr(act.activity);
+        const actLineNorm = normStr(act.line || '');
+        nextPreventivePlans = nextPreventivePlans.map((plan) => {
+          if (!plan.active) return plan;
+          const planTaskNorm = normStr(plan.taskName);
+          const planEqNorm = normStr(plan.equipmentName);
+          const planLineNorm = normStr(plan.line || '');
+          const matchesPlan =
+            (planLineNorm === actLineNorm || !planLineNorm) &&
+            (actNorm.includes(planTaskNorm) ||
+              (planEqNorm.length >= 3 && actNorm.includes(planEqNorm) && act.maintenanceType === 'PREVENTIVO'));
+          if (!matchesPlan) return plan;
+          return {
+            ...plan,
+            lastDoneDate: execDate,
+            nextDueDate: advanceDateByFrequency(execDate, plan.frequency),
+          };
         });
-      }
-    });
+        const [yStr, mStr, dStr] = execDate.split('-');
+        const year = Number(yStr);
+        const month = Number(mStr);
+        const day = Number(dStr);
+        if (!year || !month || !day) return;
 
-    persist({ ...db, activities: processedActivities, plan519: nextPlan519, preventivePlans: nextPreventivePlans, spareParts: nextSpareParts });
+        const isCorr = act.maintenanceType === 'CORRECTIVO' || act.maintenanceType === 'EMERGENCIA';
+        const idx = nextPlan519.findIndex(
+          (p) =>
+            p.year === year &&
+            p.month === month &&
+            (p.sourceWorkOrderId === act.id ||
+              (normStr(p.activity) === normStr(act.activity) && normStr(p.line) === normStr(act.line)))
+        );
+
+        if (idx >= 0) {
+          const cur = nextPlan519[idx];
+          const prevDays = isCorr
+            ? cur.preventiveDays
+            : Array.from(new Set([...cur.preventiveDays, day])).sort((a, b) => a - b);
+          const corrDays = isCorr
+            ? Array.from(new Set([...cur.correctiveDays, day])).sort((a, b) => a - b)
+            : cur.correctiveDays;
+          nextPlan519[idx] = {
+            ...cur,
+            preventiveDays: prevDays,
+            correctiveDays: corrDays,
+            plannedCount: Math.max(cur.plannedCount, prevDays.length + corrDays.length),
+          };
+        } else {
+          nextPlan519.push({
+            id: `p519-act-${act.id}-${Date.now()}`,
+            year,
+            month,
+            activity: act.activity,
+            line: act.line || 'PLANTA',
+            preventiveDays: isCorr ? [] : [day],
+            correctiveDays: isCorr ? [day] : [],
+            plannedCount: 1,
+            sourceWorkOrderId: act.id,
+          });
+        }
+      });
+
+      return { ...prevDb, activities: processedActivities, plan519: nextPlan519, preventivePlans: nextPreventivePlans, spareParts: nextSpareParts };
+    });
   };
 
   const handleSaveForm = (record: OfficialFormRecord, syncToPlan519?: boolean) => {
@@ -368,7 +382,61 @@ export default function App() {
   };
 
   const handleCreateMaterialRequest = (req: MaterialRequest) => {
-    persist({ ...db, materialRequests: [req, ...(db.materialRequests || [])] });
+    persist((prevDb) => ({ ...prevDb, materialRequests: [req, ...(prevDb.materialRequests || [])] }));
+  };
+
+  const handleTransferEquipmentHistory = (
+    sourceEq: { id: string; code: string; nisiraCode?: string; name: string; line: string },
+    targetEq: { id: string; code: string; nisiraCode?: string; name: string; line: string },
+    deleteSource: boolean
+  ) => {
+    const normStr = (s?: string) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+    const matchesSrc = (candidateName?: string, candidateLine?: string): boolean => {
+      const eqName = normStr(sourceEq.name);
+      const eqCode = normStr(sourceEq.code);
+      const eqNisira = normStr(sourceEq.nisiraCode);
+      const text = normStr(candidateName);
+      if (!text) return false;
+      if (eqCode && eqCode.length >= 3 && text.includes(eqCode)) return true;
+      if (eqNisira && eqNisira.length >= 3 && text.includes(eqNisira)) return true;
+      if (eqName && eqName.length >= 4 && (text.includes(eqName) || eqName.includes(text))) {
+        if (!candidateLine || !sourceEq.line) return true;
+        return normStr(candidateLine) === normStr(sourceEq.line) || text.includes(eqName);
+      }
+      return false;
+    };
+
+    persist((prevDb) => ({
+      ...prevDb,
+      activities: prevDb.activities.map((a) =>
+        matchesSrc(a.equipmentName || a.activity, a.line)
+          ? { ...a, equipmentName: targetEq.name, line: targetEq.line }
+          : a
+      ),
+      forms: prevDb.forms.map((f) =>
+        matchesSrc(f.equipment || f.title, f.line)
+          ? { ...f, equipment: targetEq.name, line: targetEq.line }
+          : f
+      ),
+      preventivePlans: (prevDb.preventivePlans || []).map((pl) =>
+        pl.equipmentId === sourceEq.id || matchesSrc(pl.equipmentName, pl.line)
+          ? { ...pl, equipmentId: targetEq.id, equipmentName: targetEq.name, line: targetEq.line }
+          : pl
+      ),
+      predictive: prevDb.predictive.map((pr) =>
+        matchesSrc(pr.equipment, pr.line)
+          ? { ...pr, equipment: targetEq.name, line: targetEq.line }
+          : pr
+      ),
+      materialRequests: (prevDb.materialRequests || []).map((mr) =>
+        matchesSrc(mr.equipmentName, mr.line)
+          ? { ...mr, equipmentName: targetEq.name, line: targetEq.line }
+          : mr
+      ),
+      equipment: deleteSource
+        ? prevDb.equipment.filter((e) => e.id !== sourceEq.id)
+        : prevDb.equipment,
+    }));
   };
 
   if (loading) {
@@ -384,6 +452,7 @@ export default function App() {
   }
 
   const pendingSignaturesCount = db.forms.filter((f) => f.status !== 'APROBADO').length;
+  const pendingMaterialRequestsCount = (db.materialRequests || []).filter((r) => r.status === 'PENDIENTE').length;
   const nowLocal = new Date();
   const todayLocalIso = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
   const preventiveAlertsCount = (db.preventivePlans || []).filter(
@@ -405,6 +474,7 @@ export default function App() {
       syncSource={syncSource}
       pendingSignaturesCount={pendingSignaturesCount}
       preventiveAlertsCount={preventiveAlertsCount}
+      pendingMaterialRequestsCount={pendingMaterialRequestsCount}
     >
       {editorTarget ? (
         <FormatEditorPage
@@ -486,6 +556,7 @@ export default function App() {
         />
       ) : activeNav === 'equipment' ? (
         <EquipmentMasterPage
+          section="equipment"
           equipment={db.equipment}
           spareParts={db.spareParts || []}
           materialRequests={db.materialRequests || []}
@@ -495,9 +566,31 @@ export default function App() {
           preventivePlans={db.preventivePlans || []}
           predictive={db.predictive}
           currentUser={currentUser}
-          onSaveEquipment={(equipment) => persist({ ...db, equipment })}
-          onSaveSpareParts={(spareParts) => persist({ ...db, spareParts })}
-          onSaveMaterialRequests={(materialRequests) => persist({ ...db, materialRequests })}
+          onSaveEquipment={(equipment) => persist((prev) => ({ ...prev, equipment }))}
+          onSaveSpareParts={(spareParts) => persist((prev) => ({ ...prev, spareParts }))}
+          onSaveMaterialRequests={(materialRequests) => persist((prev) => ({ ...prev, materialRequests }))}
+          onSaveLines={(lines) => persist((prev) => ({ ...prev, lines }))}
+          onRenameLine={handleRenameLine}
+          onTransferEquipmentHistory={handleTransferEquipmentHistory}
+          onOpenFormat={handleOpenFormat}
+        />
+      ) : activeNav === 'materials' ? (
+        <EquipmentMasterPage
+          section="materials"
+          equipment={db.equipment}
+          spareParts={db.spareParts || []}
+          materialRequests={db.materialRequests || []}
+          lines={activeLines}
+          activities={db.activities}
+          forms={db.forms}
+          preventivePlans={db.preventivePlans || []}
+          predictive={db.predictive}
+          currentUser={currentUser}
+          users={db.users}
+          whatsappConfig={db.whatsappConfig}
+          onSaveEquipment={(equipment) => persist((prev) => ({ ...prev, equipment }))}
+          onSaveSpareParts={(spareParts) => persist((prev) => ({ ...prev, spareParts }))}
+          onSaveMaterialRequests={(materialRequests) => persist((prev) => ({ ...prev, materialRequests }))}
           onOpenFormat={handleOpenFormat}
         />
       ) : activeNav === 'predictive' ? (

@@ -100,6 +100,9 @@ export interface SparePartItem {
   stock: number;
   minStock?: number;
   warehouseLocation?: string;
+  warehouseId?: string;
+  storageLocation?: string;
+  subcategory?: string;
   unitCost?: number;
   brand?: string;
   active: boolean;
@@ -265,6 +268,11 @@ export interface EquipmentItem {
   model?: string;
   serialNumber?: string;
   powerHp?: string;
+  quantity?: number;
+  installedPowerKw?: number;
+  demandFactor?: number;
+  simultaneityFactor?: number;
+  maxDemandKw?: number;
   voltage?: string;
   amperage?: string;
   rpm?: string;
@@ -292,6 +300,8 @@ export interface WhatsAppNotifyConfig {
   countryCode: string; // default '51'
   wasenderApiKey?: string;
   wasenderUrl?: string;
+  wasenderGroupId?: string;
+  wasenderGroupName?: string;
   ultramsgInstanceId?: string;
   ultramsgToken?: string;
   metaPhoneNumberId?: string;
@@ -305,6 +315,7 @@ export type PreventiveFrequency =
   | 'SEMANAL'
   | 'QUINCENAL'
   | 'MENSUAL'
+  | 'BIMESTRAL'
   | 'TRIMESTRAL'
   | 'SEMESTRAL'
   | 'ANUAL';

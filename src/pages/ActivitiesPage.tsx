@@ -28,6 +28,8 @@ import { ActivityPhotos, ActivityRecord, ActivityStatus, EquipmentItem, Maintena
 import { PLANT_LINES, isActivityAssignedToUser, isSupervisorUser } from '../data/catalog';
 import { exportActivitiesExcel } from '../services/exportExcel';
 import { exportActivitiesPdf, exportActivityPhotosPdf } from '../services/exportPdf';
+import { SparePartPicker } from '../components/SparePartPicker';
+import { UnitOfMeasureInput } from '../components/UnitOfMeasureInput';
 
 interface ActivitiesPageProps {
   activities: ActivityRecord[];
@@ -373,6 +375,8 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
     countryCode: whatsappConfig?.countryCode || '51',
     wasenderApiKey: whatsappConfig?.wasenderApiKey || '',
     wasenderUrl: whatsappConfig?.wasenderUrl || 'https://www.wasenderapi.com/api/send-message',
+    wasenderGroupId: whatsappConfig?.wasenderGroupId || '',
+    wasenderGroupName: whatsappConfig?.wasenderGroupName || 'Mtto Huacho',
     ultramsgInstanceId: whatsappConfig?.ultramsgInstanceId || '',
     ultramsgToken: whatsappConfig?.ultramsgToken || '',
     metaPhoneNumberId: whatsappConfig?.metaPhoneNumberId || '',
@@ -383,6 +387,9 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
   const [waTestStatus, setWaTestStatus] = useState<string>('');
   const [waTestDetails, setWaTestDetails] = useState<{ user: string; phone?: string; status: string; tasks?: number; error?: string }[]>([]);
   const [waTesting, setWaTesting] = useState(false);
+  const [waGroups, setWaGroups] = useState<{ id: string; name: string }[]>([]);
+  const [waGroupsLoading, setWaGroupsLoading] = useState(false);
+  const [waGroupsMsg, setWaGroupsMsg] = useState('');
   const [configMenuOpen, setConfigMenuOpen] = useState(false);
   const [importMsg, setImportMsg] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -492,7 +499,13 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
           '*AGROMAR INDUSTRIAL - MTTO PLANTA HUACHO*',
           `Buenos días *${firstName}*, tienes *${tasks.length}* actividad(es) programada(s) para hoy (${dateEs}):`,
           '',
-          ...tasks.map((t, i) => `${i + 1}. [${t.status}] ${t.activity} (Línea: ${t.line || '-'})`),
+          ...tasks.flatMap((t, i) => {
+            const assigned = Array.from(new Set((t.assignedPersonnel || []).map((person) => person.trim()).filter(Boolean)));
+            return [
+              `${i + 1}. [${t.status}] ${t.activity} (Línea: ${t.line || '-'})`,
+              ...(assigned.length > 0 ? [`   Asignados: ${assigned.join(' / ')}`] : []),
+            ];
+          }),
           '',
           'Ingresa al sistema para registrar tu avance y fotos.',
         ];
@@ -521,6 +534,8 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
       countryCode: whatsappConfig?.countryCode || '51',
       wasenderApiKey: whatsappConfig?.wasenderApiKey || '',
       wasenderUrl: whatsappConfig?.wasenderUrl || 'https://www.wasenderapi.com/api/send-message',
+      wasenderGroupId: whatsappConfig?.wasenderGroupId || '',
+      wasenderGroupName: whatsappConfig?.wasenderGroupName || 'Mtto Huacho',
       ultramsgInstanceId: whatsappConfig?.ultramsgInstanceId || '',
       ultramsgToken: whatsappConfig?.ultramsgToken || '',
       metaPhoneNumberId: whatsappConfig?.metaPhoneNumberId || '',
@@ -779,6 +794,19 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
     const triggerInstantWhatsApp = (actPayload: ActivityRecord) => {
       if (!whatsappConfig?.enabled || whatsappConfig.provider === 'manual') return;
       if (!actPayload.assignedPersonnel || actPayload.assignedPersonnel.length === 0) return;
+
+      // Solo enviar al instante si ya pasó la hora del envío automático diario (por defecto 07:00)
+      const sendHour = /^\d{2}:\d{2}$/.test(whatsappConfig.sendHour || '') ? whatsappConfig.sendHour : '07:00';
+      const nowDate = new Date();
+      const nowHHMM = `${String(nowDate.getHours()).padStart(2, '0')}:${String(nowDate.getMinutes()).padStart(2, '0')}`;
+      if (nowHHMM < sendHour) {
+        setImportMsg(
+          `✓ Actividad para hoy guardada — Aún no pasan las ${sendHour}; el aviso saldrá automáticamente a las ${sendHour}.`
+        );
+        setTimeout(() => setImportMsg(''), 7000);
+        return;
+      }
+
       fetch('/api/mtto-whatsapp-cron.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2957,6 +2985,103 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                             className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-[11px]"
                           />
                         </div>
+                        <div className="sm:col-span-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-[11px] font-extrabold text-emerald-900">
+                              Grupo WhatsApp para Solicitudes de Material (ej: Mtto Huacho)
+                            </p>
+                            <button
+                              type="button"
+                              disabled={waGroupsLoading}
+                              onClick={async () => {
+                                setWaGroupsLoading(true);
+                                setWaGroupsMsg('');
+                                try {
+                                  const res = await fetch('/api/mtto-whatsapp-cron.php', {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({
+                                      action: 'list_groups',
+                                      whatsappConfig: waCfgDraft,
+                                    }),
+                                  });
+                                  const data = await res.json();
+                                  if (data?.ok && Array.isArray(data.groups)) {
+                                    setWaGroups(data.groups);
+                                    const targetName = (waCfgDraft.wasenderGroupName || 'Mtto Huacho').toLowerCase();
+                                    const match = data.groups.find((g: { id: string; name: string }) =>
+                                      g.name.toLowerCase().includes(targetName)
+                                    );
+                                    if (match) {
+                                      setWaCfgDraft((prev) => ({
+                                        ...prev,
+                                        wasenderGroupId: match.id,
+                                        wasenderGroupName: match.name,
+                                      }));
+                                      setWaGroupsMsg(`✓ Grupo detectado: ${match.name}`);
+                                    } else {
+                                      setWaGroupsMsg(`Se encontraron ${data.groups.length} grupo(s). Elige uno abajo:`);
+                                    }
+                                  } else {
+                                    setWaGroupsMsg(`⚠️ ${data?.error || 'No se pudieron obtener los grupos.'}`);
+                                  }
+                                } catch {
+                                  setWaGroupsMsg('⚠️ No se pudo conectar con /api/mtto-whatsapp-cron.php.');
+                                } finally {
+                                  setWaGroupsLoading(false);
+                                }
+                              }}
+                              className="rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                            >
+                              {waGroupsLoading ? 'Buscando...' : 'Buscar Grupo (API)'}
+                            </button>
+                          </div>
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            <div>
+                              <label className="mb-1 block text-[10px] font-bold text-slate-600">Nombre del Grupo</label>
+                              <input
+                                value={waCfgDraft.wasenderGroupName || ''}
+                                onChange={(e) => setWaCfgDraft({ ...waCfgDraft, wasenderGroupName: e.target.value })}
+                                placeholder="Mtto Huacho"
+                                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[10px] font-bold text-slate-600">Group JID (@g.us)</label>
+                              <input
+                                value={waCfgDraft.wasenderGroupId || ''}
+                                onChange={(e) => setWaCfgDraft({ ...waCfgDraft, wasenderGroupId: e.target.value.trim() })}
+                                placeholder="120363XXXXXXXXXX@g.us (opcional si usas Buscar)"
+                                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-[11px]"
+                              />
+                            </div>
+                          </div>
+                          {waGroups.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {waGroups.map((g) => (
+                                <button
+                                  key={g.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setWaCfgDraft((prev) => ({
+                                      ...prev,
+                                      wasenderGroupId: g.id,
+                                      wasenderGroupName: g.name,
+                                    }))
+                                  }
+                                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
+                                    waCfgDraft.wasenderGroupId === g.id
+                                      ? 'border-emerald-600 bg-emerald-600 text-white'
+                                      : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-400'
+                                  }`}
+                                >
+                                  {g.name}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          {waGroupsMsg && <p className="text-[11px] font-semibold text-emerald-800">{waGroupsMsg}</p>}
+                        </div>
                       </>
                     )}
 
@@ -3112,33 +3237,66 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
         };
 
         const handleSendMaterialReq = () => {
-          if (!onCreateMaterialRequest) return;
           const cleaned = partsDraft.filter((p) => p.name.trim() && p.quantity > 0);
-          if (cleaned.length === 0) return;
-          const todayIso = new Date().toISOString().slice(0, 10);
-          onCreateMaterialRequest({
-            id: `sol-${Date.now()}`,
-            code: `SOL-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`,
-            date: todayIso,
-            requestedBy: currentUser.fullName,
-            line: target.line,
-            equipmentName: target.equipmentName,
-            activityId: target.id,
-            activityTitle: target.activity,
-            priority: target.priority || 'MEDIA',
-            status: 'PENDIENTE',
-            items: cleaned.map((p) => ({
-              sparePartId: p.sparePartId,
-              nisiraCode: p.nisiraCode,
-              name: p.name,
-              quantity: p.quantity,
-              unit: p.unit || 'UND',
-              estimatedCost: p.unitCost,
-            })),
-            notes: `Solicitado desde actividad: ${target.activity}`,
-            updatedAt: new Date().toISOString(),
-          });
-          setPartsReqSent(true);
+          onSaveActivities(
+            activities.map((a) => (a.id === target.id ? { ...a, usedParts: cleaned } : a))
+          );
+          if (onCreateMaterialRequest && cleaned.length > 0) {
+            const todayIso = new Date().toISOString().slice(0, 10);
+            const matReq = {
+              id: `sol-${Date.now()}`,
+              code: `SOL-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`,
+              date: todayIso,
+              requestedBy: currentUser.fullName,
+              line: target.line,
+              equipmentName: target.equipmentName,
+              activityId: target.id,
+              activityTitle: target.activity,
+              priority: target.priority || 'MEDIA',
+              status: 'PENDIENTE' as const,
+              items: cleaned.map((p) => ({
+                sparePartId: p.sparePartId,
+                nisiraCode: p.nisiraCode,
+                name: p.name,
+                quantity: p.quantity,
+                unit: p.unit || 'UND',
+                estimatedCost: p.unitCost,
+              })),
+              notes: `Solicitado desde actividad: ${target.activity}`,
+              updatedAt: new Date().toISOString(),
+            };
+            onCreateMaterialRequest(matReq);
+            setPartsReqSent(true);
+
+            // Enviar notificación automática al grupo de WhatsApp "Mtto Huacho"
+            if (whatsappConfig?.provider !== 'manual') {
+              fetch('/api/mtto-whatsapp-cron.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  action: 'notify_material_request',
+                  request: matReq,
+                  whatsappConfig: {
+                    ...whatsappConfig,
+                    wasenderGroupName: whatsappConfig?.wasenderGroupName || 'Mtto Huacho',
+                  },
+                }),
+              })
+                .then((r) => r.json())
+                .then((data) => {
+                  if (data?.ok) {
+                    setImportMsg(`✓ Solicitud ${matReq.code} guardada y enviada al grupo "${data.groupName || 'Mtto Huacho'}" por WhatsApp.`);
+                  } else if (data?.error) {
+                    setImportMsg(`✓ Solicitud ${matReq.code} guardada. WhatsApp grupo: ${data.error}`);
+                  }
+                  setTimeout(() => setImportMsg(''), 8000);
+                })
+                .catch(() => {
+                  // Silencioso en modo local sin PHP
+                });
+            }
+          }
+          setPartsTargetId(null);
         };
 
         return (
@@ -3174,11 +3332,9 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
               {!isLocked && (
                 <div className="mb-3 flex flex-wrap items-center gap-2">
                   {spareParts.length > 0 && (
-                    <select
-                      defaultValue=""
-                      onChange={(e) => {
-                        const sel = spareParts.find((s) => s.id === e.target.value);
-                        if (!sel) return;
+                    <SparePartPicker
+                      items={spareParts}
+                      onSelect={(sel) => {
                         setPartsDraft((prev) => [
                           ...prev,
                           {
@@ -3193,17 +3349,8 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                             notes: '',
                           },
                         ]);
-                        e.target.value = '';
                       }}
-                      className="flex-1 min-w-[220px] rounded-xl border border-blue-300 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-900"
-                    >
-                      <option value="">+ Elegir repuesto del catálogo NISIRA ({spareParts.length})...</option>
-                      {spareParts.map((sp) => (
-                        <option key={sp.id} value={sp.id}>
-                          [{sp.nisiraCode}] {sp.name} — Stock: {sp.stock} {sp.unit}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   )}
                   <button
                     type="button"
@@ -3259,15 +3406,16 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                         }}
                         className="col-span-2 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-center text-xs font-bold"
                       />
-                      <input
+                      <UnitOfMeasureInput
                         disabled={isLocked}
                         value={sp.unit}
-                        onChange={(e) => {
+                        spareParts={spareParts}
+                        onChange={(unit) => {
                           const next = [...partsDraft];
-                          next[idx] = { ...next[idx], unit: e.target.value };
+                          next[idx] = { ...next[idx], unit };
                           setPartsDraft(next);
                         }}
-                        className="col-span-2 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-center text-xs"
+                        className="col-span-2"
                       />
                       <input
                         disabled={isLocked}
@@ -3303,15 +3451,6 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                   Costo estimado: <span className="text-agromar-800">S/ {totalCost.toFixed(2)}</span>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {!isLocked && onCreateMaterialRequest && partsDraft.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleSendMaterialReq}
-                      className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100"
-                    >
-                      Solicitar Material a Almacén
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={() => setPartsTargetId(null)}
@@ -3322,10 +3461,10 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                   {!isLocked && (
                     <button
                       type="button"
-                      onClick={handleSaveActivityParts}
+                      onClick={onCreateMaterialRequest && partsDraft.length > 0 ? handleSendMaterialReq : handleSaveActivityParts}
                       className="rounded-xl bg-agromar-700 px-4 py-2 text-xs font-bold text-white hover:bg-agromar-800"
                     >
-                      Guardar Consumo
+                      Solicitar Material y Guardar
                     </button>
                   )}
                 </div>

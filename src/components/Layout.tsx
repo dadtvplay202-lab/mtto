@@ -6,7 +6,8 @@ import {
   CalendarRange,
   FileSpreadsheet,
   Activity,
-  Cpu,
+  Layers,
+  Package,
   Users,
   LogOut,
   Menu,
@@ -27,6 +28,7 @@ export type NavKey =
   | 'ot505'
   | 'formats'
   | 'equipment'
+  | 'materials'
   | 'predictive'
   | 'admin';
 
@@ -39,6 +41,7 @@ interface LayoutProps {
   syncSource: 'api' | 'local';
   pendingSignaturesCount: number;
   preventiveAlertsCount?: number;
+  pendingMaterialRequestsCount?: number;
   children: React.ReactNode;
 }
 
@@ -51,6 +54,7 @@ export const Layout: React.FC<LayoutProps> = ({
   syncSource,
   pendingSignaturesCount,
   preventiveAlertsCount = 0,
+  pendingMaterialRequestsCount = 0,
   children,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -58,7 +62,7 @@ export const Layout: React.FC<LayoutProps> = ({
   const isSupervisor = SUPERVISOR_ROLES.includes(user.role);
   const isAdmin = isAdminUser(user);
 
-  const navItems: { key: NavKey; label: string; icon: React.ReactNode; badge?: number }[] = [
+  const navItems: { key: NavKey; label: string; icon: React.ReactNode; badge?: number; badgeColor?: 'amber' | 'red' }[] = [
     { key: 'dashboard', label: 'Panel Principal', icon: <LayoutDashboard className="h-5 w-5" /> },
     {
       key: 'activities',
@@ -82,10 +86,17 @@ export const Layout: React.FC<LayoutProps> = ({
       icon: <FileSpreadsheet className="h-5 w-5" />,
       badge: isSupervisor && pendingSignaturesCount > 0 ? pendingSignaturesCount : undefined,
     },
-    { key: 'equipment', label: 'Equipos y Repuestos', icon: <Cpu className="h-5 w-5" /> },
+    { key: 'equipment', label: 'Líneas y Equipos', icon: <Layers className="h-5 w-5" /> },
+    {
+      key: 'materials',
+      label: 'Materiales y Repuestos',
+      icon: <Package className="h-5 w-5" />,
+      badge: pendingMaterialRequestsCount > 0 ? pendingMaterialRequestsCount : undefined,
+      badgeColor: 'red',
+    },
     { key: 'predictive', label: 'Predictivo', icon: <Activity className="h-5 w-5" /> },
     ...(isAdmin
-      ? [{ key: 'admin' as NavKey, label: 'Personal y Equipos', icon: <Users className="h-5 w-5" /> }]
+      ? [{ key: 'admin' as NavKey, label: 'Personal y Config.', icon: <Users className="h-5 w-5" /> }]
       : []),
   ];
 
@@ -119,7 +130,13 @@ export const Layout: React.FC<LayoutProps> = ({
                 {item.label}
               </span>
               {item.badge !== undefined && (
-                <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[11px] font-bold text-slate-900">
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                    item.badgeColor === 'red'
+                      ? 'bg-rose-600 text-white'
+                      : 'bg-amber-400 text-slate-900'
+                  }`}
+                >
                   {item.badge}
                 </span>
               )}
@@ -194,7 +211,13 @@ export const Layout: React.FC<LayoutProps> = ({
                     {item.label}
                   </span>
                   {item.badge !== undefined && (
-                    <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-slate-900">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs font-bold ${
+                        item.badgeColor === 'red'
+                          ? 'bg-rose-600 text-white'
+                          : 'bg-amber-400 text-slate-900'
+                      }`}
+                    >
                       {item.badge}
                     </span>
                   )}

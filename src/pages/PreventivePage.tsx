@@ -46,6 +46,7 @@ const FREQ_LABELS: Record<PreventiveFrequency, string> = {
   SEMANAL: 'Semanal',
   QUINCENAL: 'Quincenal',
   MENSUAL: 'Mensual',
+  BIMESTRAL: 'Bimestral',
   TRIMESTRAL: 'Trimestral',
   SEMESTRAL: 'Semestral',
   ANUAL: 'Anual',
@@ -77,6 +78,11 @@ export function advanceDateByFrequency(isoDate: string, freq: PreventiveFrequenc
       break;
     case 'MENSUAL':
       dt.setMonth(dt.getMonth() + 1);
+      break;
+    case 'BIMESTRAL':
+      dt.setDate(1);
+      dt.setMonth(dt.getMonth() + 2);
+      dt.setDate(Math.min(d, new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate()));
       break;
     case 'TRIMESTRAL':
       dt.setMonth(dt.getMonth() + 3);
@@ -386,7 +392,7 @@ export const PreventivePage: React.FC<PreventivePageProps> = ({
             cursor.setDate(cursor.getDate() + step);
           }
         } else {
-          // MENSUAL, TRIMESTRAL, SEMESTRAL, ANUAL
+          // MENSUAL, BIMESTRAL, TRIMESTRAL, SEMESTRAL, ANUAL
           if (baseDue.slice(0, 7) === genMonth) {
             datesToCreate.push(baseDue);
           } else if (plan.frequency === 'MENSUAL') {

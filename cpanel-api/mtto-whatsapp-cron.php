@@ -22,6 +22,8 @@ if (php_sapi_name() !== 'cli') {
     }
 }
 
+date_default_timezone_set('America/Lima');
+
 require_once __DIR__ . '/config.php';
 
 function normText(string $str): string {
@@ -94,6 +96,14 @@ function formatPhone(string $rawPhone, string $countryCode): string {
     return $cc . $digits;
 }
 
+function formatAssignedPersonnel(array $assigned): string {
+    $names = array_unique(array_filter(array_map(
+        static fn($person) => trim((string)$person),
+        $assigned
+    )));
+    return implode(' / ', $names);
+}
+
 function sendWhatsAppMessage(array $cfg, string $phone, string $message, ?string $callmebotKey = null): array {
     $provider = $cfg['provider'] ?? 'wasender';
 
@@ -103,8 +113,11 @@ function sendWhatsAppMessage(array $cfg, string $phone, string $message, ?string
         if ($apiKey === '') {
             return ['ok' => false, 'error' => 'Falta configurar el API Key de WaSenderAPI'];
         }
+        $toRecipient = (str_ends_with($phone, '@g.us') || str_ends_with($phone, '@s.whatsapp.net'))
+            ? $phone
+            : '+' . ltrim($phone, '+');
         $payload = json_encode([
-            'to' => '+' . $phone,
+            'to' => $toRecipient,
             'text' => $message,
         ], JSON_UNESCAPED_UNICODE);
         $ch = curl_init($url);
@@ -127,9 +140,9 @@ function sendWhatsAppMessage(array $cfg, string $phone, string $message, ?string
         if ($code >= 200 && $code < 300 && empty($json['error'])) {
             return ['ok' => true, 'response' => $json];
         }
-        // Si WaSenderAPI responde 429 (límite de 1 mensaje cada 5s), esperar 6s y reintentar 1 vez
+        // Si WaSenderAPI responde 429 (límite de 1 mensaje cada 5s), esperar 7s y reintentar 1 vez
         if ($code === 429) {
-            sleep(6);
+            sleep(7);
             $ch2 = curl_init($url);
             curl_setopt_array($ch2, [
                 CURLOPT_POST => true,
@@ -251,6 +264,50 @@ function sendWhatsAppMessage(array $cfg, string $phone, string $message, ?string
     return ['ok' => false, 'error' => 'Proveedor configurado en modo manual (selecciona UltraMsg, Meta Cloud o CallMeBot)'];
 }
 
+function fetchWaSenderGroups(array $cfg): array {
+    $apiKey = trim($cfg['wasenderApiKey'] ?? '');
+    if ($apiKey === '') {
+        return ['ok' => false, 'error' => 'Falta configurar el API Key de WaSenderAPI', 'groups' => []];
+    }
+    $url = 'https://www.wasenderapi.com/api/groups';
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 20,
+        CURLOPT_HTTPHEADER => [
+            'Authorization: Bearer ' . $apiKey,
+            'Accept: application/json',
+        ],
+    ]);
+    $resp = curl_exec($ch);
+    $err = curl_error($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($err) return ['ok' => false, 'error' => $err, 'groups' => []];
+    $json = json_decode((string)$resp, true);
+    if ($code < 200 || $code >= 300 || !is_array($json)) {
+        return ['ok' => false, 'error' => $json['message'] ?? $json['error'] ?? ("HTTP {$code}: " . substr((string)$resp, 0, 140)), 'groups' => []];
+    }
+    $rawList = [];
+    if (isset($json['data']) && is_array($json['data'])) {
+        $rawList = $json['data'];
+    } elseif (isset($json['groups']) && is_array($json['groups'])) {
+        $rawList = $json['groups'];
+    } elseif (array_is_list($json)) {
+        $rawList = $json;
+    }
+    $groups = [];
+    foreach ($rawList as $g) {
+        if (!is_array($g)) continue;
+        $jid = trim((string)($g['id'] ?? $g['jid'] ?? $g['groupId'] ?? ''));
+        $name = trim((string)($g['subject'] ?? $g['name'] ?? $g['title'] ?? $jid));
+        if ($jid !== '') {
+            $groups[] = ['id' => $jid, 'name' => $name];
+        }
+    }
+    return ['ok' => true, 'groups' => $groups];
+}
+
 try {
     $pdo = getDb();
     $stmt = $pdo->query("SELECT payload_json FROM app_state WHERE id = 1 LIMIT 1");
@@ -258,10 +315,224 @@ try {
     $state = ($row && !empty($row['payload_json'])) ? json_decode($row['payload_json'], true) : [];
     if (!is_array($state)) $state = [];
 
-    // === MODO ENVÍO INMEDIATO PARA UNA NUEVA ACTIVIDAD DEL DÍA ===
+    // === MODO ENVÍO INMEDIATO PARA UNA NUEVA ACTIVIDAD DEL DÍA / GRUPO ALMACÉN ===
     if (php_sapi_name() !== 'cli' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $rawBody = file_get_contents('php://input');
         $req = json_decode((string)$rawBody, true);
+
+        // Listar grupos de WhatsApp desde WaSenderAPI
+        if (is_array($req) && ($req['action'] ?? '') === 'list_groups') {
+            $cfg = is_array($req['whatsappConfig'] ?? null)
+                ? array_merge($state['whatsappConfig'] ?? [], $req['whatsappConfig'])
+                : ($state['whatsappConfig'] ?? []);
+            echo json_encode(fetchWaSenderGroups($cfg), JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        // Notificar solicitud de material al grupo "Mtto Huacho"
+        if (is_array($req) && ($req['action'] ?? '') === 'notify_material_request' && is_array($req['request'] ?? null)) {
+            $matReq = $req['request'];
+            $cfg = is_array($req['whatsappConfig'] ?? null)
+                ? array_merge($state['whatsappConfig'] ?? [], $req['whatsappConfig'])
+                : ($state['whatsappConfig'] ?? []);
+
+            if (($cfg['provider'] ?? 'manual') === 'manual') {
+                echo json_encode([
+                    'ok' => false,
+                    'skipped' => true,
+                    'error' => 'Configura WaSenderAPI en Avisos 7:00 AM para enviar al grupo.',
+                ], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+
+            $groupId = trim((string)($cfg['wasenderGroupId'] ?? ''));
+            $groupName = trim((string)($cfg['wasenderGroupName'] ?? ''));
+            if ($groupName === '') $groupName = 'Mtto Huacho';
+
+            // Si aún no se guardó el ID (@g.us), buscarlo automáticamente por nombre en WaSenderAPI
+            if ($groupId === '' && ($cfg['provider'] ?? 'wasender') === 'wasender') {
+                $lookup = fetchWaSenderGroups($cfg);
+                if ($lookup['ok']) {
+                    $targetNorm = normText($groupName);
+                    foreach ($lookup['groups'] as $g) {
+                        $gNorm = normText($g['name']);
+                        if ($gNorm === $targetNorm || ($targetNorm !== '' && str_contains($gNorm, $targetNorm))) {
+                            $groupId = $g['id'];
+                            $groupName = $g['name'];
+                            // Persistir el ID encontrado para futuros envíos instantáneos
+                            $state['whatsappConfig'] = array_merge($state['whatsappConfig'] ?? [], [
+                                'wasenderGroupId' => $groupId,
+                                'wasenderGroupName' => $groupName,
+                            ]);
+                            $updG = $pdo->prepare("UPDATE app_state SET payload_json = :json, updated_at = NOW() WHERE id = 1");
+                            $updG->execute([':json' => json_encode($state, JSON_UNESCAPED_UNICODE)]);
+                            break;
+                        }
+                    }
+                } else {
+                    echo json_encode([
+                        'ok' => false,
+                        'error' => 'No se pudo consultar los grupos en WaSenderAPI: ' . $lookup['error'],
+                    ], JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+            }
+
+            if ($groupId === '') {
+                echo json_encode([
+                    'ok' => false,
+                    'error' => "No se encontró el grupo '{$groupName}'. Configura su Group JID (@g.us) en Avisos 7:00 AM → Configurar.",
+                ], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+
+            $code = trim((string)($matReq['code'] ?? ''));
+            $dateStr = trim((string)($matReq['date'] ?? date('Y-m-d')));
+            $dateFmt = preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateStr) ? date('d/m/Y', strtotime($dateStr)) : $dateStr;
+            $reqBy = trim((string)($matReq['requestedBy'] ?? '-'));
+            $line = trim((string)($matReq['line'] ?? '-'));
+            $eqName = trim((string)($matReq['equipmentName'] ?? ''));
+            $actTitle = trim((string)($matReq['activityTitle'] ?? '-'));
+            $priority = trim((string)($matReq['priority'] ?? 'MEDIA'));
+            $items = is_array($matReq['items'] ?? null) ? $matReq['items'] : [];
+
+            $msgLines = [
+                "*AGROMAR INDUSTRIAL - SOLICITUD DE MATERIAL*",
+                "Código: *{$code}* | Fecha: {$dateFmt}",
+                "Prioridad: *{$priority}*",
+                "Solicitante: *{$reqBy}*",
+                "Línea: *{$line}*" . ($eqName !== '' ? " | Equipo: {$eqName}" : ''),
+                "Actividad: {$actTitle}",
+                "",
+                "*Materiales / Repuestos solicitados:*",
+            ];
+            foreach ($items as $idx => $it) {
+                $n = $idx + 1;
+                $qty = $it['quantity'] ?? 1;
+                $unit = trim((string)($it['unit'] ?? 'UND'));
+                $name = trim((string)($it['name'] ?? ''));
+                $nCode = trim((string)($it['nisiraCode'] ?? ''));
+                $codeTag = $nCode !== '' ? " [{$nCode}]" : '';
+                $msgLines[] = "{$n}. {$qty} {$unit} - {$name}{$codeTag}";
+            }
+            $msgLines[] = "";
+            $msgLines[] = "Por favor atender en almacén. Ingresa al sistema para actualizar su estado.";
+
+            $res = sendWhatsAppMessage($cfg, $groupId, implode("\n", $msgLines));
+            echo json_encode([
+                'ok' => $res['ok'],
+                'groupId' => $groupId,
+                'groupName' => $groupName,
+                'error' => $res['error'] ?? null,
+            ], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        // Notificar a cada asignado a la tarea cuando su requerimiento de material pasa a APROBADO
+        if (is_array($req) && ($req['action'] ?? '') === 'notify_material_approved' && is_array($req['request'] ?? null)) {
+            $matReq = $req['request'];
+            $cfg = is_array($req['whatsappConfig'] ?? null)
+                ? array_merge($state['whatsappConfig'] ?? [], $req['whatsappConfig'])
+                : ($state['whatsappConfig'] ?? []);
+            $users = is_array($req['users'] ?? null) && count($req['users']) > 0
+                ? $req['users']
+                : ($state['users'] ?? []);
+
+            if (($cfg['provider'] ?? 'manual') === 'manual') {
+                echo json_encode([
+                    'ok' => false,
+                    'skipped' => true,
+                    'sent' => 0,
+                    'error' => 'Configura WaSenderAPI en Avisos 7:00 AM para enviar mensajes por WhatsApp.',
+                ], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+
+            $assigned = is_array($req['assignedPersonnel'] ?? null) ? $req['assignedPersonnel'] : [];
+            if (count($assigned) === 0 && !empty($matReq['activityId'])) {
+                foreach (($state['activities'] ?? []) as $act) {
+                    if (($act['id'] ?? '') === $matReq['activityId'] && is_array($act['assignedPersonnel'] ?? null)) {
+                        $assigned = $act['assignedPersonnel'];
+                        break;
+                    }
+                }
+            }
+            if (count($assigned) === 0 && !empty($matReq['requestedBy'])) {
+                $assigned = [$matReq['requestedBy']];
+            }
+
+            $countryCode = $cfg['countryCode'] ?? '51';
+            $code = trim((string)($matReq['code'] ?? ''));
+            $line = trim((string)($matReq['line'] ?? '-'));
+            $eqName = trim((string)($matReq['equipmentName'] ?? ''));
+            $actTitle = trim((string)($matReq['activityTitle'] ?? '-'));
+            $approvedBy = trim((string)($matReq['approvedBy'] ?? 'Supervisor'));
+            $items = is_array($matReq['items'] ?? null) ? $matReq['items'] : [];
+
+            $sentCount = 0;
+            $attemptedCount = 0;
+            $skippedNoPhone = 0;
+            $errors = [];
+            $details = [];
+
+            foreach ($users as $u) {
+                if (empty($u['active'])) continue;
+                if (!activityAssignedToUser($assigned, $u, $users)) continue;
+
+                $phone = formatPhone((string)($u['phone'] ?? ''), $countryCode);
+                if ($phone === '') {
+                    $skippedNoPhone++;
+                    $details[] = ['user' => $u['fullName'], 'status' => 'sin_celular'];
+                    continue;
+                }
+
+                $firstName = explode(' ', trim($u['fullName'] ?? $u['username']))[0];
+                $msgLines = [
+                    "*AGROMAR INDUSTRIAL - MATERIAL APROBADO*",
+                    "Hola *{$firstName}*, Su requerimiento de este material esta APROBADO.",
+                    "",
+                    "Código: *{$code}*",
+                    "Línea: *{$line}*" . ($eqName !== '' ? " | Equipo: {$eqName}" : ''),
+                    "Actividad: {$actTitle}",
+                    "Aprobado por: {$approvedBy}",
+                    "",
+                    "*Lista de material solicitado:*",
+                ];
+                foreach ($items as $idx => $it) {
+                    $n = $idx + 1;
+                    $qty = $it['quantity'] ?? 1;
+                    $unit = trim((string)($it['unit'] ?? 'UND'));
+                    $name = trim((string)($it['name'] ?? ''));
+                    $nCode = trim((string)($it['nisiraCode'] ?? ''));
+                    $codeTag = $nCode !== '' ? " [{$nCode}]" : '';
+                    $msgLines[] = "{$n}. {$qty} {$unit} - {$name}{$codeTag}";
+                }
+
+                if ($attemptedCount > 0) {
+                    // WaSenderAPI exige ~5s entre mensajes consecutivos por protección anti-spam
+                    sleep(6);
+                }
+                $attemptedCount++;
+                $res = sendWhatsAppMessage($cfg, $phone, implode("\n", $msgLines), $u['callmebotKey'] ?? null);
+                if ($res['ok']) {
+                    $sentCount++;
+                    $details[] = ['user' => $u['fullName'], 'phone' => $phone, 'status' => 'enviado'];
+                } else {
+                    $errors[] = "{$u['fullName']}: {$res['error']}";
+                    $details[] = ['user' => $u['fullName'], 'phone' => $phone, 'status' => 'error', 'error' => $res['error']];
+                }
+            }
+
+            echo json_encode([
+                'ok' => $sentCount > 0 || (count($errors) === 0),
+                'sent' => $sentCount,
+                'skippedNoPhone' => $skippedNoPhone,
+                'errors' => $errors,
+                'details' => $details,
+            ], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
         if (is_array($req) && ($req['action'] ?? '') === 'notify_single' && is_array($req['activity'] ?? null)) {
             $act = $req['activity'];
             $cfg = is_array($req['whatsappConfig'] ?? null)
@@ -281,10 +552,27 @@ try {
                 exit;
             }
 
+            // Solo enviar al instante si ya pasó la hora del envío automático diario (por defecto 07:00)
+            $sendHour = trim((string)($cfg['sendHour'] ?? '07:00'));
+            if (!preg_match('/^\d{2}:\d{2}$/', $sendHour)) {
+                $sendHour = '07:00';
+            }
+            $nowHHMM = date('H:i');
+            if ($nowHHMM < $sendHour) {
+                echo json_encode([
+                    'ok' => true,
+                    'skipped' => true,
+                    'sent' => 0,
+                    'reason' => "Aún no pasan las {$sendHour} (hora actual {$nowHHMM}); el aviso saldrá en el envío automático de las {$sendHour}.",
+                ], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+
             $countryCode = $cfg['countryCode'] ?? '51';
             $assigned = is_array($act['assignedPersonnel'] ?? null) ? $act['assignedPersonnel'] : [];
             $todayFormatted = date('d/m/Y');
             $sentCount = 0;
+            $attemptedCount = 0;
             $skippedNoPhone = 0;
             $errors = [];
             $details = [];
@@ -314,6 +602,10 @@ try {
                     "• [{$st}] {$desc}",
                     "• Línea: {$ln}",
                 ];
+                $assignedNames = formatAssignedPersonnel($assigned);
+                if ($assignedNames !== '') {
+                    $msgLines[] = "• Asignados: {$assignedNames}";
+                }
                 if ($obs !== '') {
                     $msgLines[] = "• Obs.: {$obs}";
                 }
@@ -321,10 +613,11 @@ try {
                 $msgLines[] = "Ingresa al sistema para revisarla y registrar tu avance.";
                 $message = implode("\n", $msgLines);
 
-                if ($sentCount > 0) {
+                if ($attemptedCount > 0) {
                     // WaSenderAPI exige ~5s entre mensajes consecutivos por protección anti-spam
                     sleep(6);
                 }
+                $attemptedCount++;
                 $res = sendWhatsAppMessage($cfg, $phone, $message, $u['callmebotKey'] ?? null);
                 if ($res['ok']) {
                     $sentCount++;
@@ -388,6 +681,7 @@ try {
     }));
 
     $sentCount = 0;
+    $attemptedCount = 0;
     $skippedNoPhone = 0;
     $errors = [];
     $details = [];
@@ -427,15 +721,20 @@ try {
             $ln = $t['line'] ?? '-';
             $desc = $t['activity'] ?? '';
             $linesMsg[] = "{$n}. [{$st}] {$desc} (Línea: {$ln})";
+            $assignedNames = formatAssignedPersonnel(is_array($t['assignedPersonnel'] ?? null) ? $t['assignedPersonnel'] : []);
+            if ($assignedNames !== '') {
+                $linesMsg[] = "   Asignados: {$assignedNames}";
+            }
         }
         $linesMsg[] = "";
         $linesMsg[] = "Ingresa al sistema para registrar tu avance y fotos.";
         $message = implode("\n", $linesMsg);
 
-        if ($sentCount > 0) {
+        if ($attemptedCount > 0) {
             // WaSenderAPI exige ~5s entre mensajes consecutivos por protección anti-spam
             sleep(6);
         }
+        $attemptedCount++;
         $res = sendWhatsAppMessage($cfg, $phone, $message, $u['callmebotKey'] ?? null);
         if ($res['ok']) {
             $sentCount++;
