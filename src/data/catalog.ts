@@ -181,7 +181,7 @@ export function isActivityAssignedToUser(
 }
 
 export const PLANT_LINES = [
-  'MARACUYA1',
+  'LINEA PULPAS/CONCENTRADOS 1',
   'MARACUYA2',
   'NARANJA',
   'NARANJA2',

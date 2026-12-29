@@ -167,7 +167,7 @@ export const PreventivePage: React.FC<PreventivePageProps> = ({
   const [form, setForm] = useState({
     equipmentId: '',
     equipmentName: '',
-    line: lines[0] || 'MARACUYA1',
+    line: lines[0] || 'LINEA PULPAS/CONCENTRADOS 1',
     taskName: '',
     frequency: 'MENSUAL' as PreventiveFrequency,
     assignedPersonnel: [] as string[],
@@ -220,7 +220,7 @@ export const PreventivePage: React.FC<PreventivePageProps> = ({
     setForm({
       equipmentId: '',
       equipmentName: '',
-      line: lines[0] || 'MARACUYA1',
+      line: lines[0] || 'LINEA PULPAS/CONCENTRADOS 1',
       taskName: '',
       frequency: 'MENSUAL',
       assignedPersonnel: [],

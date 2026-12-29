@@ -3,6 +3,7 @@ import { ActivityRecord, AppDatabase, MaterialRequest, OfficialFormRecord, Offic
 import { PLANT_LINES, isAdminUser } from './data/catalog';
 import { INITIAL_DB } from './data/seedData';
 import { loadDatabase, saveDatabase } from './services/api';
+import { renameLegacyLine } from './services/renameLegacyLine';
 import { Layout, NavKey } from './components/Layout';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -74,10 +75,11 @@ export default function App() {
 
   useEffect(() => {
     loadDatabase().then(async ({ db: loaded, source }) => {
-      const { db: rolled, changed } = applyMonthEndRollover(loaded);
+      const { db: renamed, changed: lineChanged } = renameLegacyLine(loaded);
+      const { db: rolled, changed: rolloverChanged } = applyMonthEndRollover(renamed);
       dbRef.current = rolled;
       setDb(rolled);
-      if (changed) {
+      if (lineChanged || rolloverChanged) {
         const savedSrc = await saveDatabase(rolled);
         setSyncSource(savedSrc);
       } else {

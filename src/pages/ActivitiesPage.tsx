@@ -405,7 +405,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
 
   const [form, setForm] = useState({
     activity: '',
-    line: 'MARACUYA1',
+    line: 'LINEA PULPAS/CONCENTRADOS 1',
     equipmentName: '',
     startDate: new Date().toISOString().slice(0, 10),
     endDate: new Date().toISOString().slice(0, 10),
@@ -725,7 +725,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
     setEditingId(null);
     setForm({
       activity: '',
-      line: 'MARACUYA1',
+      line: 'LINEA PULPAS/CONCENTRADOS 1',
       equipmentName: '',
       startDate: `${selectedMonth === 'ALL' ? '2026-12' : selectedMonth}-01`,
       endDate: `${selectedMonth === 'ALL' ? '2026-12' : selectedMonth}-01`,

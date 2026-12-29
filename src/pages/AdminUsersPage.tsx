@@ -87,7 +87,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
   const [newEq, setNewEq] = useState({
     code: '',
     name: '',
-    line: lines[0] || 'MARACUYA1',
+    line: lines[0] || 'LINEA PULPAS/CONCENTRADOS 1',
     zone: 'EXTRACCION',
     powerHp: '',
     criticality: 'ALTA' as EquipmentItem['criticality'],
@@ -96,7 +96,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
   const [editEqForm, setEditEqForm] = useState({
     code: '',
     name: '',
-    line: lines[0] || 'MARACUYA1',
+    line: lines[0] || 'LINEA PULPAS/CONCENTRADOS 1',
     powerHp: '',
     criticality: 'ALTA' as EquipmentItem['criticality'],
   });
@@ -723,7 +723,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
 
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <p className="mb-3 text-xs font-bold text-slate-500">
-              Puedes editar el nombre de una línea (o fusionarla escribiendo el nombre de otra existente, ej. <strong>MARACUYA → MARACUYA1</strong>) y se actualizará automáticamente en todas tus actividades, equipos y formatos.
+              Puedes editar el nombre de una línea (o fusionarla escribiendo el nombre de otra existente, ej. <strong>MARACUYA → LINEA PULPAS/CONCENTRADOS 1</strong>) y se actualizará automáticamente en todas tus actividades, equipos y formatos.
             </p>
             <div className="flex flex-wrap gap-2">
               {lines.map((line) => {

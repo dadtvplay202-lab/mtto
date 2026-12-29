@@ -27,7 +27,7 @@ export const PredictivePage: React.FC<PredictivePageProps> = ({
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({
     date: new Date().toISOString().slice(0, 10),
-    line: 'MARACUYA1',
+    line: 'LINEA PULPAS/CONCENTRADOS 1',
     equipment: equipment[0]?.name || '',
     ampR: '',
     ampS: '',
