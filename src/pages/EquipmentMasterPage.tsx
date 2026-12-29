@@ -1091,7 +1091,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
           <p className="text-xs text-slate-500">
             {section === 'materials'
               ? 'Catálogo de repuestos importable desde Excel NISIRA, solicitudes de almacén e historial de consumo y costos.'
-              : 'Administra las líneas de producción (Línea Pulpas/Concentrados 1, Naranja1, etc.), equipos, ficha técnica e historial automático.'}
+              : 'Administra las líneas de producción (Línea Pulpas/Concentrados 1, Línea Naranja 1, etc.), equipos, ficha técnica e historial automático.'}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

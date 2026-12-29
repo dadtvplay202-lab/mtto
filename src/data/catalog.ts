@@ -184,6 +184,7 @@ export const PLANT_LINES = [
   'LINEA PULPAS/CONCENTRADOS 1',
   'MARACUYA2',
   'NARANJA',
+  'LINEA NARANJA 1',
   'NARANJA2',
   'KION',
   'PIÑA',
