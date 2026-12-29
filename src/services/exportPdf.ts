@@ -225,11 +225,17 @@ export function exportOfficialFormPdf(
   const p = record.payload || {};
 
   if (record.code === 'PH-R-505') {
+    const prioridadLabel = p.prioridad === 'CRITICA' ? 'CRÍTICA' : p.prioridad || 'MEDIA';
+    const inicioStr = [p.fechaInicio || record.date || '-', p.horaInicio].filter(Boolean).join(' ');
+    const finStr = [p.fechaFin || '-', p.horaFin].filter(Boolean).join(' ');
+    const hhStr = p.horasHombre !== undefined && p.horasHombre !== '' ? `${p.horasHombre} h` : '-';
+
     autoTable(doc, {
       startY: y,
-      head: [['DATOS DE LA ORDEN DE MANTENIMIENTO']],
+      head: [['DATOS DE LA ORDEN DE MANTENIMIENTO (OT)']],
       body: [
-        [`Tipo: ${p.tipo || 'PREVENTIVO'}   |   Línea: ${p.linea || record.line || '-'}`],
+        [`Tipo: ${p.tipo || 'PREVENTIVO'}   |   Prioridad: ${prioridadLabel}   |   Línea: ${p.linea || record.line || '-'}`],
+        [`Inicio: ${inicioStr}   |   Finalización: ${finStr}   |   Horas Hombre: ${hhStr}`],
         [`Trabajos a realizar: ${p.trabajosARealizar || record.title}`],
         [`Descripción: ${p.descripcionTarea || '-'}`],
       ],
@@ -237,6 +243,27 @@ export function exportOfficialFormPdf(
       headStyles: { fillColor: [21, 128, 61], textColor: 255 },
     });
     y = (doc as any).lastAutoTable.finalY + 4;
+
+    const repuestos: any[] = Array.isArray(p.repuestos)
+      ? p.repuestos.filter((r: any) => String(r?.name || '').trim())
+      : [];
+    if (repuestos.length > 0) {
+      autoTable(doc, {
+        startY: y,
+        head: [['#', 'Repuesto Utilizado', 'Cant.', 'Unidad', 'Observación']],
+        body: repuestos.map((r: any, i: number) => [
+          i + 1,
+          r.name || '',
+          r.quantity ?? '',
+          r.unit || 'UND',
+          r.notes || '',
+        ]),
+        styles: { fontSize: 7.5, cellPadding: 2 },
+        headStyles: { fillColor: [180, 83, 9], textColor: 255 },
+        columnStyles: { 0: { halign: 'center', cellWidth: 10 }, 2: { halign: 'center', cellWidth: 16 }, 3: { halign: 'center', cellWidth: 18 } },
+      });
+      y = (doc as any).lastAutoTable.finalY + 4;
+    }
 
     const selected: string[] = Array.isArray(p.herramientas) ? p.herramientas : [];
     const rows: string[][] = [];
@@ -269,6 +296,42 @@ export function exportOfficialFormPdf(
         headStyles: { fillColor: [71, 85, 105], textColor: 255 },
       });
       y = (doc as any).lastAutoTable.finalY + 6;
+    }
+
+    const photoSlots = [
+      { key: 'inicio', label: 'Inicio (Antes)' },
+      { key: 'intermedio', label: 'Intermedio (Durante)' },
+      { key: 'final', label: 'Final (Después)' },
+    ].filter((s) => Boolean(p.evidenciasFotos?.[s.key]?.dataUrl));
+
+    if (photoSlots.length > 0) {
+      if (y > 225) {
+        doc.addPage();
+        y = 16;
+      }
+      doc.setFontSize(8.5);
+      doc.setFont('helvetica', 'bold');
+      doc.text('EVIDENCIAS FOTOGRÁFICAS', 14, y);
+      y += 3;
+      const boxW = 58;
+      const boxH = 40;
+      const gap = 4;
+      photoSlots.forEach((slot, idx) => {
+        const photo = p.evidenciasFotos[slot.key];
+        const x = 14 + idx * (boxW + gap);
+        doc.setDrawColor(148, 163, 184);
+        doc.rect(x, y, boxW, boxH + 8);
+        try {
+          const fmt = String(photo.dataUrl).includes('image/png') ? 'PNG' : 'JPEG';
+          doc.addImage(photo.dataUrl, fmt, x + 1, y + 1, boxW - 2, boxH - 2);
+        } catch {
+          // ignore broken image
+        }
+        doc.setFontSize(7);
+        doc.setFont('helvetica', 'bold');
+        doc.text(slot.label, x + boxW / 2, y + boxH + 4.5, { align: 'center' });
+      });
+      y += boxH + 14;
     }
   } else if (record.code === 'PH-R-513') {
     const inspList: any[] = Array.isArray(p.inspecciones) ? p.inspecciones : [];

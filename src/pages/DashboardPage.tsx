@@ -5,11 +5,13 @@ import {
   Clock,
   AlertTriangle,
   FileSignature,
-  Plus,
   Activity,
-  FileSpreadsheet,
   Timer,
   CalendarClock,
+  ShieldCheck,
+  Layers,
+  DollarSign,
+  TrendingUp,
 } from 'lucide-react';
 import {
   PieChart,
@@ -19,13 +21,15 @@ import {
   Tooltip,
   BarChart,
   Bar,
+  LineChart,
+  Line,
   XAxis,
   YAxis,
   CartesianGrid,
   Legend,
 } from 'recharts';
 import { AppDatabase, OfficialFormatCode, User } from '../types';
-import { ROLE_LABELS, canAccessFormat, isActivityAssignedToUser, isFormVisibleToUser, isSupervisorUser } from '../data/catalog';
+import { ROLE_LABELS, isActivityAssignedToUser, isFormVisibleToUser, isSupervisorUser } from '../data/catalog';
 import { StatusBadge, getStatusBadgeClass } from '../components/StatusBadge';
 import { NavKey } from '../components/Layout';
 import { getPlanAlertStatus } from './PreventivePage';
@@ -88,6 +92,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [compYear, setCompYear] = useState<string>(getCurrentYear);
   const [compMonth, setCompMonth] = useState<string>(getCurrentYM);
   const [compWeek, setCompWeek] = useState<string>(getCurrentWeekCode);
+  const [monthlyChartMetric, setMonthlyChartMetric] = useState<'compliance' | 'volume' | 'hours_cost'>('compliance');
+  const [costGroupMode, setCostGroupMode] = useState<'line' | 'equipment'>('line');
 
   const scopedActivities = useMemo(
     () =>
@@ -151,6 +157,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     const due = (a.endDate || a.startDate || '').slice(0, 10);
     return /^\d{4}-\d{2}-\d{2}$/.test(due) && due < todayIso;
   }).length;
+
+  // Backlog total acumulado (trabajos pendientes / en proceso / programados / emergencia sin terminar)
+  const backlogAct = scopedActivities.filter((a) => a.status !== 'TERMINADO').length;
+
+  // Cumplimiento Preventivo (%) en el periodo seleccionado
+  const prevPeriodActs = complianceActivities.filter((a) => a.maintenanceType === 'PREVENTIVO');
+  const prevPeriodDone = prevPeriodActs.filter((a) => a.status === 'TERMINADO').length;
+  const prevCompliancePct = prevPeriodActs.length > 0 ? Math.round((prevPeriodDone / prevPeriodActs.length) * 100) : 0;
 
   // Alertas de Mantenimiento Preventivo Automático (vencidos y próximos a vencer)
   const preventiveAlerts = useMemo(() => {
@@ -274,17 +288,125 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           const spanDays = (sortedDates[sortedDates.length - 1] - sortedDates[0]) / (1000 * 60 * 60 * 24);
           mtbfDays = Math.max(0.5, Math.round((spanDays / (sortedDates.length - 1)) * 10) / 10);
         }
+        // Disponibilidad operativa: MTBF / (MTBF + MTTR) o sobre ventana de 30 días (43,200 min) si solo hay 1 falla
+        let availabilityPct = 100;
+        if (mtbfDays !== null && mttrMin > 0) {
+          const mtbfMin = mtbfDays * 1440;
+          availabilityPct = Math.round((mtbfMin / (mtbfMin + mttrMin)) * 1000) / 10;
+        } else if (g.totalMin > 0) {
+          const monthMin = 30 * 1440;
+          availabilityPct = Math.max(0, Math.round(((monthMin - g.totalMin) / monthMin) * 1000) / 10);
+        }
         return {
           equipment,
           failures: g.failures,
           totalMin: g.totalMin,
           mttrMin,
           mtbfDays,
+          availabilityPct,
         };
       })
       .sort((a, b) => b.totalMin - a.totalMin || b.failures - a.failures)
       .slice(0, 8);
   }, [isSup, db.activities]);
+
+  const globalAvailabilityPct = useMemo(() => {
+    if (reliabilityStats.length === 0) return 100;
+    const avg = reliabilityStats.reduce((s, r) => s + r.availabilityPct, 0) / reliabilityStats.length;
+    return Math.round(avg * 10) / 10;
+  }, [reliabilityStats]);
+
+  // Costos de Mantenimiento (repuestos consumidos en Actividades y OTs PH-R-505, sin duplicar)
+  const maintenanceCosts = useMemo(() => {
+    const spareCatalog = db.spareParts || [];
+    const lookupCost = (p: any): number => {
+      if (typeof p?.unitCost === 'number' && p.unitCost > 0) return p.unitCost;
+      const hit = spareCatalog.find(
+        (s) =>
+          (p?.sparePartId && s.id === p.sparePartId) ||
+          (p?.nisiraCode && s.nisiraCode.trim().toLowerCase() === String(p.nisiraCode).trim().toLowerCase())
+      );
+      return hit?.unitCost || 0;
+    };
+
+    const byLine = new Map<string, number>();
+    const byEquip = new Map<string, number>();
+    const byMonth = new Map<string, number>();
+    let total = 0;
+
+    const addEntry = (ym: string, lineName: string, eqName: string, cost: number) => {
+      if (cost <= 0) return;
+      total += cost;
+      const lKey = (lineName || 'PLANTA').toUpperCase();
+      const eKey = (eqName || lKey).toUpperCase();
+      byLine.set(lKey, Math.round(((byLine.get(lKey) || 0) + cost) * 100) / 100);
+      byEquip.set(eKey, Math.round(((byEquip.get(eKey) || 0) + cost) * 100) / 100);
+      if (/^\d{4}-\d{2}$/.test(ym)) {
+        byMonth.set(ym, Math.round(((byMonth.get(ym) || 0) + cost) * 100) / 100);
+      }
+    };
+
+    db.activities.forEach((a) => {
+      const parts = Array.isArray(a.usedParts) ? a.usedParts : [];
+      const ym = (a.month || (a.endDate || a.startDate || '').slice(0, 7)).slice(0, 7);
+      parts.forEach((p) => {
+        const c = (Number(p.quantity) || 0) * lookupCost(p);
+        addEntry((p.date || '').slice(0, 7) || ym, a.line || 'PLANTA', a.equipmentName || a.line || 'PLANTA', c);
+      });
+    });
+
+    db.forms.forEach((f) => {
+      if (f.code !== 'PH-R-505') return;
+      const linkedAct = db.activities.find((a) => a.linked505Id === f.id);
+      if (linkedAct && Array.isArray(linkedAct.usedParts) && linkedAct.usedParts.length > 0) return;
+      const parts = Array.isArray(f.payload?.repuestos) ? f.payload.repuestos : [];
+      const ym = (f.date || '').slice(0, 7);
+      parts.forEach((p: any) => {
+        const c = (Number(p.quantity) || 0) * lookupCost(p);
+        addEntry((p.date || '').slice(0, 7) || ym, f.line || f.payload?.linea || 'PLANTA', f.equipment || f.line || 'PLANTA', c);
+      });
+    });
+
+    return {
+      total: Math.round(total * 100) / 100,
+      byLine: Array.from(byLine.entries())
+        .map(([name, costo]) => ({ name, costo }))
+        .sort((a, b) => b.costo - a.costo)
+        .slice(0, 8),
+      byEquip: Array.from(byEquip.entries())
+        .map(([name, costo]) => ({ name, costo }))
+        .sort((a, b) => b.costo - a.costo)
+        .slice(0, 8),
+      byMonth,
+    };
+  }, [db.activities, db.forms, db.spareParts]);
+
+  // Evolución mensual (comparativo de desempeño mes a mes)
+  const monthlyPerformance = useMemo(() => {
+    const months = [...availableMonths].sort().slice(-12);
+    return months.map((ym) => {
+      const mActs = scopedActivities.filter(
+        (a) => (a.month || (a.startDate ? a.startDate.slice(0, 7) : '')).slice(0, 7) === ym
+      );
+      const total = mActs.length;
+      const done = mActs.filter((a) => a.status === 'TERMINADO').length;
+      const prevs = mActs.filter((a) => a.maintenanceType === 'PREVENTIVO');
+      const prevDone = prevs.filter((a) => a.status === 'TERMINADO').length;
+      const corrs = mActs.filter((a) => a.maintenanceType === 'CORRECTIVO' || a.maintenanceType === 'EMERGENCIA' || a.status === 'EMERGENCIA').length;
+      const hours = Math.round(mActs.reduce((s, a) => s + (Number(a.hoursWorked) || 0), 0) * 10) / 10;
+      const label = `${MONTHS_SHORT_ES[ym.slice(5, 7)] || ym.slice(5, 7)} ${ym.slice(2, 4)}`;
+      return {
+        ym,
+        label,
+        cumplimiento: total > 0 ? Math.round((done / total) * 100) : 0,
+        prevCumplimiento: prevs.length > 0 ? Math.round((prevDone / prevs.length) * 100) : 0,
+        preventivos: prevs.length,
+        correctivos: corrs,
+        horasHombre: hours,
+        costo: maintenanceCosts.byMonth.get(ym) || 0,
+      };
+    });
+  }, [availableMonths, scopedActivities, maintenanceCosts.byMonth]);
 
   const pieData = (['TERMINADO', 'PROCESO', 'PENDIENTE', 'EMERGENCIA', 'PROGRAMADO'] as const)
     .map((st) => ({
@@ -314,37 +436,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="flex flex-col justify-between gap-4 rounded-2xl bg-gradient-to-r from-agromar-800 to-agromar-700 p-5 text-white shadow-md sm:flex-row sm:items-center">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-emerald-200">
-            Agromar Industrial S.A. • Planta Huacho
-          </p>
-          <h2 className="mt-1 text-xl font-extrabold sm:text-2xl">
-            Hola, {user.fullName}
-          </h2>
-          <p className="text-xs text-emerald-100 sm:text-sm">
-            {isSup
-              ? 'Control de Preventivos, Correctivos, Predictivos y 17 Formatos Oficiales con Firma Digital'
-              : `¡Buen trabajo! Llevas ${doneAct} de ${totalAct} tareas terminadas en ${compLabel}${totalHoursWorked > 0 ? ` • ${totalHoursWorked} h registradas` : ''}.`}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={() => onNavigate('ot505')}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-agromar-800 shadow hover:bg-emerald-50"
-          >
-            <Plus className="h-4 w-4" /> Nueva OT (PH-R-505)
-          </button>
-          <button
-            onClick={() => onNavigate('formats')}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-agromar-900/50 px-4 py-2.5 text-xs font-bold text-white ring-1 ring-white/25 hover:bg-agromar-900"
-          >
-            <FileSpreadsheet className="h-4 w-4" /> Ver Formatos
-          </button>
-        </div>
-      </div>
-
       {/* Preventive Alerts Banner */}
       {isSup && preventiveAlerts.total > 0 && (
         <button
@@ -535,34 +626,66 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </button>
       </div>
 
-      {/* Quick Mobile Actions for Technicians */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <h3 className="mb-3 text-sm font-bold text-slate-800">Accesos Rápidos de Campo (Celular)</h3>
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-          {[
-            { code: 'PH-R-505' as OfficialFormatCode, title: 'Orden Mtto', sub: 'PH-R-505' },
-            { code: 'PH-R-502' as OfficialFormatCode, title: 'Limpieza Post-Mtto', sub: 'PH-R-502' },
-            { code: 'PH-R-503' as OfficialFormatCode, title: 'Puesta en Marcha', sub: 'PH-R-503' },
-            { code: 'PH-R-516' as OfficialFormatCode, title: 'Lubricación', sub: 'PH-R-516' },
-            { code: 'PH-R-509' as OfficialFormatCode, title: 'Evaporadores', sub: 'PH-R-509' },
-            { code: 'PH-R-041' as OfficialFormatCode, title: 'Temperaturas', sub: 'PH-R-041' },
-            { code: 'PH-R-515' as OfficialFormatCode, title: 'Luminarias', sub: 'PH-R-515' },
-          ]
-            .filter((btn) => canAccessFormat(btn.code, user))
-            .map((btn) => (
-            <button
-              key={btn.code}
-              onClick={() => onOpenFormat(btn.code)}
-              className="flex flex-col items-start rounded-xl border border-slate-200 bg-slate-50 p-3 text-left transition hover:border-agromar-500 hover:bg-agromar-50"
-            >
-              <span className="rounded bg-agromar-100 px-1.5 py-0.5 text-[10px] font-extrabold text-agromar-800">
-                {btn.sub}
-              </span>
-              <span className="mt-1.5 text-xs font-bold text-slate-800">{btn.title}</span>
-            </button>
-          ))}
+      {/* Management KPI Strip (Cumplimiento Preventivo, Backlog, Disponibilidad, Costo Mtto) */}
+      {isSup && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 sm:gap-4">
+          <button
+            type="button"
+            onClick={() => onNavigate('preventive')}
+            className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 text-left shadow-sm transition hover:border-emerald-400"
+          >
+            <div className="flex items-center justify-between text-emerald-700">
+              <span className="text-xs font-bold uppercase text-slate-600">Cumpl. Preventivo</span>
+              <CalendarClock className="h-5 w-5" />
+            </div>
+            <p className="mt-2 text-2xl font-black text-emerald-900">{prevCompliancePct}%</p>
+            <p className="text-xs text-slate-500">
+              {prevPeriodDone} de {prevPeriodActs.length} preventivos ({compLabel})
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('activities')}
+            className="rounded-2xl border border-purple-200 bg-purple-50/40 p-4 text-left shadow-sm transition hover:border-purple-400"
+          >
+            <div className="flex items-center justify-between text-purple-700">
+              <span className="text-xs font-bold uppercase text-slate-600">Backlog Acumulado</span>
+              <Layers className="h-5 w-5" />
+            </div>
+            <p className="mt-2 text-2xl font-black text-purple-950">{backlogAct}</p>
+            <p className="text-xs text-slate-500">
+              Trabajos pendientes ({overdueAct} atrasadas)
+            </p>
+          </button>
+
+          <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-4 shadow-sm">
+            <div className="flex items-center justify-between text-blue-700">
+              <span className="text-xs font-bold uppercase text-slate-600">Disponibilidad Equipos</span>
+              <ShieldCheck className="h-5 w-5" />
+            </div>
+            <p className="mt-2 text-2xl font-black text-blue-950">{globalAvailabilityPct}%</p>
+            <p className="text-xs text-slate-500">
+              Operatividad promedio (MTBF / MTTR)
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('equipment')}
+            className="rounded-2xl border border-amber-200 bg-amber-50/40 p-4 text-left shadow-sm transition hover:border-amber-400"
+          >
+            <div className="flex items-center justify-between text-amber-700">
+              <span className="text-xs font-bold uppercase text-slate-600">Costo Mantenimiento</span>
+              <DollarSign className="h-5 w-5" />
+            </div>
+            <p className="mt-2 text-2xl font-black text-amber-950">S/ {maintenanceCosts.total.toFixed(2)}</p>
+            <p className="text-xs text-slate-500">
+              Repuestos consumidos (ver por equipo/línea)
+            </p>
+          </button>
         </div>
-      </div>
+      )}
 
       {/* Charts */}
       <div className="grid gap-4 lg:grid-cols-3">
@@ -617,6 +740,131 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Monthly Comparison & Maintenance Cost Breakdown (Supervisors) */}
+      {isSup && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          {/* Evolución Mensual */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900">
+                  <TrendingUp className="h-4 w-4 text-agromar-700" /> Comparativo de Desempeño Mensual
+                </h3>
+                <p className="text-[11px] text-slate-500">Evolución mes a mes del área de mantenimiento</p>
+              </div>
+              <div className="flex gap-1">
+                {([
+                  { id: 'compliance', label: '% Cumpl.' },
+                  { id: 'volume', label: 'Prev/Corr' },
+                  { id: 'hours_cost', label: 'H-H / S/' },
+                ] as const).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setMonthlyChartMetric(m.id)}
+                    className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${
+                      monthlyChartMetric === m.id
+                        ? 'bg-agromar-700 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                {monthlyChartMetric === 'compliance' ? (
+                  <LineChart data={monthlyPerformance}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                    <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 11 }} />
+                    <Tooltip />
+                    <Legend />
+                    <Line type="monotone" dataKey="cumplimiento" name="Cumpl. Programa %" stroke="#15803d" strokeWidth={2.5} dot={{ r: 4 }} />
+                    <Line type="monotone" dataKey="prevCumplimiento" name="Cumpl. Preventivo %" stroke="#2563eb" strokeWidth={2.5} dot={{ r: 4 }} />
+                  </LineChart>
+                ) : monthlyChartMetric === 'volume' ? (
+                  <BarChart data={monthlyPerformance}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                    <Tooltip />
+                    <Legend />
+                    <Bar dataKey="preventivos" name="Preventivos" fill="#16a34a" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="correctivos" name="Correctivos / Emerg." fill="#dc2626" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                ) : (
+                  <BarChart data={monthlyPerformance}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                    <YAxis tick={{ fontSize: 11 }} />
+                    <Tooltip />
+                    <Legend />
+                    <Bar dataKey="horasHombre" name="Horas Hombre (h)" fill="#0d9488" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="costo" name="Costo Repuestos (S/)" fill="#d97706" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                )}
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* Costo de Mantenimiento por Línea / Equipo */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900">
+                  <DollarSign className="h-4 w-4 text-amber-600" /> Costo de Mantenimiento (Repuestos S/)
+                </h3>
+                <p className="text-[11px] text-slate-500">Gastos acumulados por línea y por equipo</p>
+              </div>
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  onClick={() => setCostGroupMode('line')}
+                  className={`rounded-lg px-2.5 py-1 text-[10px] font-bold ${
+                    costGroupMode === 'line' ? 'bg-amber-600 text-white' : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  Por Línea
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCostGroupMode('equipment')}
+                  className={`rounded-lg px-2.5 py-1 text-[10px] font-bold ${
+                    costGroupMode === 'equipment' ? 'bg-amber-600 text-white' : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  Por Equipo
+                </button>
+              </div>
+            </div>
+            {(costGroupMode === 'line' ? maintenanceCosts.byLine : maintenanceCosts.byEquip).length === 0 ? (
+              <div className="flex h-64 items-center justify-center rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">
+                Aún no hay costos de repuestos registrados. Cuando agregues repuestos con costo unitario en Actividades o OTs aparecerá el comparativo aquí.
+              </div>
+            ) : (
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={costGroupMode === 'line' ? maintenanceCosts.byLine : maintenanceCosts.byEquip}
+                    layout="vertical"
+                    margin={{ left: 10, right: 20 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis type="number" tick={{ fontSize: 11 }} />
+                    <YAxis type="category" dataKey="name" width={110} tick={{ fontSize: 10 }} />
+                    <Tooltip formatter={(v: any) => [`S/ ${Number(v).toFixed(2)}`, 'Costo']} />
+                    <Bar dataKey="costo" name="Costo (S/)" fill="#d97706" radius={[0, 6, 6, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Supervisor Workload & MTTR / MTBF Panels */}
       {isSup && (
@@ -702,6 +950,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       <th className="px-2 py-2 text-center">Parada Total</th>
                       <th className="px-2 py-2 text-center" title="Tiempo Promedio de Reparación">MTTR</th>
                       <th className="px-2 py-2 text-center" title="Tiempo Promedio Entre Fallas">MTBF</th>
+                      <th className="px-2 py-2 text-center" title="Disponibilidad Operativa">Disp.</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -730,6 +979,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         <td className="px-2 py-2 text-center font-extrabold text-blue-800">
                           {r.mtbfDays !== null ? `${r.mtbfDays} días` : '1 evento'}
                         </td>
+                        <td className="px-2 py-2 text-center">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                              r.availabilityPct >= 95
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : r.availabilityPct >= 85
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-rose-100 text-rose-800'
+                            }`}
+                          >
+                            {r.availabilityPct}%
+                          </span>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -741,15 +1003,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       )}
 
       {/* Technician Assigned Tasks Panel */}
-      {!isSup && (
+      {!isSup && (() => {
+        const pendingTechActivities = scopedActivities.filter((a) => a.status !== 'TERMINADO');
+        return (
         <div className="rounded-2xl border border-agromar-200 bg-white p-4 shadow-sm">
           <div className="mb-3 flex items-center justify-between">
             <div>
               <h3 className="text-sm font-extrabold text-agromar-800">
-                Mis Actividades Asignadas ({scopedActivities.length})
+                Mis Actividades Pendientes ({pendingTechActivities.length})
               </h3>
               <p className="text-[11px] text-slate-500">
-                Mostrando únicamente los trabajos donde figura tu nombre ({user.fullName})
+                Mostrando únicamente tus trabajos por cumplir ({user.fullName})
               </p>
             </div>
             <button
@@ -759,13 +1023,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               Ver todas
             </button>
           </div>
-          {scopedActivities.length === 0 ? (
+          {pendingTechActivities.length === 0 ? (
             <p className="py-6 text-center text-xs text-slate-400">
-              No tienes actividades asignadas actualmente.
+              No tienes actividades pendientes por cumplir.
             </p>
           ) : (
             <div className="divide-y divide-slate-100">
-              {scopedActivities.slice(0, 8).map((a) => (
+              {pendingTechActivities.slice(0, 8).map((a) => (
                 <div key={a.id} className="flex flex-col justify-between gap-2 py-2.5 sm:flex-row sm:items-center">
                   <div>
                     <p className="text-xs font-bold text-slate-900">{a.activity}</p>
@@ -776,7 +1040,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </div>
                   <div className="flex items-center gap-2">
                     <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${getStatusBadgeClass(a.status)}`}>
-                      {typeof a.progress === 'number' ? a.progress : a.status === 'TERMINADO' ? 100 : 0}%
+                      {typeof a.progress === 'number' ? a.progress : 0}%
                     </span>
                     <StatusBadge status={a.status} />
                   </div>
@@ -785,7 +1049,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* Pending Signatures Queue */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Save, FileSpreadsheet, FileText, Plus, Trash2, Check } from 'lucide-react';
-import { ActivityRecord, FormatMetaOverride, OfficialFormRecord, OfficialFormatCode, User } from '../types';
+import { ArrowLeft, Save, FileSpreadsheet, FileText, Plus, Trash2, Check, Camera, Clock, Package } from 'lucide-react';
+import { ActivityPhotos, ActivityRecord, EquipmentItem, FormatMetaOverride, OfficialFormRecord, OfficialFormatCode, SparePartItem, SparePartUsage, User, WorkOrderPriority } from '../types';
 import {
   FORMAT_BY_CODE,
   PLANT_LINES,
@@ -39,11 +39,41 @@ interface FormatEditorPageProps {
   currentUser: User;
   users: User[];
   lines: string[];
+  equipmentList?: EquipmentItem[];
+  sparePartsCatalog?: SparePartItem[];
   metaOverride?: FormatMetaOverride;
   existingCount: number;
   onSave: (record: OfficialFormRecord, syncToPlan519?: boolean) => void;
   onSaveUserSignature: (dataUrl: string) => void;
   onBack: () => void;
+}
+
+function compressPhotoFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 960;
+        const ratio = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * ratio));
+        const h = Math.max(1, Math.round(img.height * ratio));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return reject(new Error('No canvas'));
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', 0.75));
+      };
+      img.onerror = () => reject(new Error('Imagen no válida'));
+      img.src = String(reader.result || '');
+    };
+    reader.onerror = () => reject(new Error('No se pudo leer el archivo'));
+    reader.readAsDataURL(file);
+  });
 }
 
 function buildDefaultPayload(code: OfficialFormatCode, user: User): Record<string, any> {
@@ -53,6 +83,14 @@ function buildDefaultPayload(code: OfficialFormatCode, user: User): Record<strin
       return {
         tipo: 'PREVENTIVO',
         linea: 'PULPAS',
+        prioridad: 'MEDIA' as WorkOrderPriority,
+        fechaInicio: today,
+        horaInicio: '',
+        fechaFin: today,
+        horaFin: '',
+        horasHombre: '',
+        repuestos: [] as SparePartUsage[],
+        evidenciasFotos: {} as ActivityPhotos,
         trabajosARealizar: '',
         descripcionTarea: '',
         herramientas: [] as string[],
@@ -198,6 +236,8 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
   currentUser,
   users,
   lines,
+  equipmentList = [],
+  sparePartsCatalog = [],
   metaOverride,
   existingCount,
   onSave,
@@ -228,7 +268,7 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
 
   const [date, setDate] = useState(existing?.date || sourceActivity?.startDate || (sourceActivity ? today : ''));
   const [line, setLine] = useState(existing?.line || sourceActivity?.line || '');
-  const [equipment, setEquipment] = useState(existing?.equipment || '');
+  const [equipment, setEquipment] = useState(existing?.equipment || sourceActivity?.equipmentName || '');
   const [title, setTitle] = useState(existing?.title || sourceActivity?.activity || meta.shortName);
   const [assignedUserIds, setAssignedUserIds] = useState<string[]>(() => {
     if (existing?.assignedUserIds && existing.assignedUserIds.length > 0) return existing.assignedUserIds;
@@ -241,15 +281,60 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
     return isSupervisorUser(currentUser) ? [] : [currentUser.id];
   });
   const [payload, setPayload] = useState<Record<string, any>>(() => {
-    if (existing?.payload) return existing.payload;
+    if (existing?.payload) {
+      if (code === 'PH-R-505' && sourceActivity) {
+        const curPhotos: ActivityPhotos = existing.payload.evidenciasFotos || {};
+        const mergedPhotos: ActivityPhotos = {
+          inicio: curPhotos.inicio || sourceActivity.photos?.inicio,
+          intermedio: curPhotos.intermedio || sourceActivity.photos?.intermedio,
+          final: curPhotos.final || sourceActivity.photos?.final,
+        };
+        return {
+          ...existing.payload,
+          prioridad: existing.payload.prioridad || sourceActivity.priority || 'MEDIA',
+          fechaInicio: existing.payload.fechaInicio || sourceActivity.startDate || existing.date || today,
+          horaInicio: existing.payload.horaInicio ?? sourceActivity.startTime ?? '',
+          fechaFin: existing.payload.fechaFin || sourceActivity.endDate || sourceActivity.startDate || existing.date || today,
+          horaFin: existing.payload.horaFin ?? sourceActivity.endTime ?? '',
+          horasHombre:
+            existing.payload.horasHombre !== undefined && existing.payload.horasHombre !== ''
+              ? existing.payload.horasHombre
+              : sourceActivity.hoursWorked ?? '',
+          repuestos:
+            Array.isArray(existing.payload.repuestos) && existing.payload.repuestos.length > 0
+              ? existing.payload.repuestos
+              : Array.isArray(sourceActivity.usedParts)
+              ? sourceActivity.usedParts
+              : [],
+          evidenciasFotos: mergedPhotos,
+        };
+      }
+      return existing.payload;
+    }
     const base = buildDefaultPayload(code, currentUser);
     if (!sourceActivity) return base;
     if (code === 'PH-R-505') {
       const isCorr = sourceActivity.maintenanceType === 'CORRECTIVO' || sourceActivity.maintenanceType === 'EMERGENCIA';
+      const inferredPriority: WorkOrderPriority =
+        sourceActivity.priority ||
+        (sourceActivity.status === 'EMERGENCIA' || sourceActivity.maintenanceType === 'EMERGENCIA' ? 'CRITICA' : 'MEDIA');
       return {
         ...base,
         tipo: isCorr ? 'CORRECTIVO' : 'PREVENTIVO',
         linea: mapLineToArea(sourceActivity.line),
+        prioridad: inferredPriority,
+        fechaInicio: sourceActivity.startDate || today,
+        horaInicio: sourceActivity.startTime || '',
+        fechaFin: sourceActivity.endDate || sourceActivity.startDate || today,
+        horaFin: sourceActivity.endTime || '',
+        horasHombre: typeof sourceActivity.hoursWorked === 'number' && sourceActivity.hoursWorked > 0 ? sourceActivity.hoursWorked : '',
+        repuestos:
+          Array.isArray(sourceActivity.usedParts) && sourceActivity.usedParts.length > 0
+            ? sourceActivity.usedParts
+            : sourceActivity.purchaseService?.trim()
+            ? [{ name: sourceActivity.purchaseService.trim(), quantity: 1, unit: 'UND', notes: '' }]
+            : [],
+        evidenciasFotos: sourceActivity.photos ? { ...sourceActivity.photos } : {},
         trabajosARealizar: sourceActivity.activity,
         descripcionTarea: sourceActivity.observation || '',
       };
@@ -471,11 +556,19 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
             <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Equipo Principal</label>
             <input
               type="text"
+              list="ot-equipment-master-list"
               value={equipment}
               onChange={(e) => setEquipment(e.target.value)}
-              placeholder="Ej: Votator, Pulpeadora..."
+              placeholder="Buscar del maestro o escribir equipo..."
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
+            <datalist id="ot-equipment-master-list">
+              {equipmentList.map((eq) => (
+                <option key={eq.id} value={`${eq.code} - ${eq.name}`}>
+                  {eq.line} • {eq.zone}
+                </option>
+              ))}
+            </datalist>
           </div>
         )}
         <div>
@@ -520,7 +613,7 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
         {/* === PH-R-505 === */}
         {code === 'PH-R-505' && (
           <div className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">Tipo de Mantenimiento</label>
                 <div className="flex gap-2">
@@ -543,6 +636,30 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
                 </div>
               </div>
               <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">Prioridad de OT</label>
+                <div className="grid grid-cols-4 gap-1">
+                  {([
+                    { key: 'BAJA', label: 'Baja', active: 'border-slate-600 bg-slate-600 text-white' },
+                    { key: 'MEDIA', label: 'Media', active: 'border-blue-600 bg-blue-600 text-white' },
+                    { key: 'ALTA', label: 'Alta', active: 'border-amber-500 bg-amber-500 text-white' },
+                    { key: 'CRITICA', label: 'Crítica', active: 'border-red-600 bg-red-600 text-white' },
+                  ] as const).map((pr) => (
+                    <button
+                      key={pr.key}
+                      type="button"
+                      onClick={() => setPayload({ ...payload, prioridad: pr.key })}
+                      className={`rounded-lg border py-2 text-[11px] font-extrabold transition ${
+                        (payload.prioridad || 'MEDIA') === pr.key
+                          ? pr.active
+                          : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {pr.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">Línea Oficial (PH-R-505)</label>
                 <div className="flex flex-wrap gap-1.5">
                   {['PULPAS', 'NARANJA', 'KION', 'PIÑA', 'PLANTA'].map((l) => (
@@ -558,6 +675,67 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
                     </button>
                   ))}
                 </div>
+              </div>
+            </div>
+
+            {/* Fecha/Hora Inicio y Fin + Horas Hombre */}
+            <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 flex items-center gap-1 text-[11px] font-bold uppercase text-slate-600">
+                  <Clock className="h-3.5 w-3.5 text-agromar-700" /> Inicio (Fecha y Hora)
+                </label>
+                <div className="flex gap-1.5">
+                  <input
+                    type="date"
+                    value={payload.fechaInicio || ''}
+                    onChange={(e) => setPayload({ ...payload, fechaInicio: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  />
+                  <input
+                    type="time"
+                    value={payload.horaInicio || ''}
+                    onChange={(e) => setPayload({ ...payload, horaInicio: e.target.value })}
+                    className="w-24 shrink-0 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 flex items-center gap-1 text-[11px] font-bold uppercase text-slate-600">
+                  <Clock className="h-3.5 w-3.5 text-emerald-700" /> Finalización (Fecha y Hora)
+                </label>
+                <div className="flex gap-1.5">
+                  <input
+                    type="date"
+                    value={payload.fechaFin || ''}
+                    onChange={(e) => setPayload({ ...payload, fechaFin: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  />
+                  <input
+                    type="time"
+                    value={payload.horaFin || ''}
+                    onChange={(e) => setPayload({ ...payload, horaFin: e.target.value })}
+                    className="w-24 shrink-0 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600">
+                  Horas Hombre (H-H)
+                </label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  value={payload.horasHombre ?? ''}
+                  onChange={(e) =>
+                    setPayload({
+                      ...payload,
+                      horasHombre: e.target.value === '' ? '' : Math.max(0, Number(e.target.value) || 0),
+                    })
+                  }
+                  placeholder="Ej: 3.5"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold"
+                />
               </div>
             </div>
 
@@ -604,6 +782,218 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
                       </span>
                       <span className="truncate">{tool}</span>
                     </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Repuestos Utilizados */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
+                  <Package className="h-3.5 w-3.5 text-agromar-700" /> Repuestos Utilizados ({(payload.repuestos || []).length})
+                </label>
+                {!isReadOnly && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {sparePartsCatalog.length > 0 && (
+                      <select
+                        defaultValue=""
+                        onChange={(e) => {
+                          const selected = sparePartsCatalog.find((s) => s.id === e.target.value);
+                          if (!selected) return;
+                          setPayload({
+                            ...payload,
+                            repuestos: [
+                              ...(payload.repuestos || []),
+                              {
+                                sparePartId: selected.id,
+                                nisiraCode: selected.nisiraCode,
+                                name: `${selected.nisiraCode} - ${selected.name}`,
+                                quantity: 1,
+                                unit: selected.unit || 'UND',
+                                unitCost: selected.unitCost,
+                                date: date || today,
+                                recordedBy: currentUser.fullName,
+                                notes: '',
+                              },
+                            ],
+                          });
+                          e.target.value = '';
+                        }}
+                        className="max-w-[230px] rounded-lg border border-blue-300 bg-blue-50 px-2 py-1 text-[11px] font-bold text-blue-900"
+                      >
+                        <option value="">+ Elegir de NISIRA ({sparePartsCatalog.length})...</option>
+                        {sparePartsCatalog.map((sp) => (
+                          <option key={sp.id} value={sp.id}>
+                            [{sp.nisiraCode}] {sp.name} (Stock: {sp.stock} {sp.unit})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPayload({
+                          ...payload,
+                          repuestos: [...(payload.repuestos || []), { name: '', quantity: 1, unit: 'UND', notes: '' }],
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg bg-agromar-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-agromar-800"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Agregar Manual
+                    </button>
+                  </div>
+                )}
+              </div>
+              {(payload.repuestos || []).length === 0 ? (
+                <p className="text-xs italic text-slate-400">Sin repuestos registrados.</p>
+              ) : (
+                <div className="space-y-2">
+                  {(payload.repuestos as SparePartUsage[]).map((sp, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-1.5">
+                      <input
+                        type="text"
+                        value={sp.name}
+                        onChange={(e) => {
+                          const next = [...(payload.repuestos || [])];
+                          next[idx] = { ...next[idx], name: e.target.value };
+                          setPayload({ ...payload, repuestos: next });
+                        }}
+                        placeholder="Nombre o código del repuesto..."
+                        className="col-span-5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        value={sp.quantity}
+                        onChange={(e) => {
+                          const next = [...(payload.repuestos || [])];
+                          next[idx] = { ...next[idx], quantity: Math.max(0, Number(e.target.value) || 0) };
+                          setPayload({ ...payload, repuestos: next });
+                        }}
+                        placeholder="Cant."
+                        className="col-span-2 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-center text-xs font-bold"
+                      />
+                      <input
+                        type="text"
+                        value={sp.unit}
+                        onChange={(e) => {
+                          const next = [...(payload.repuestos || [])];
+                          next[idx] = { ...next[idx], unit: e.target.value };
+                          setPayload({ ...payload, repuestos: next });
+                        }}
+                        placeholder="UND / M / KG"
+                        className="col-span-2 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-center text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={sp.notes || ''}
+                        onChange={(e) => {
+                          const next = [...(payload.repuestos || [])];
+                          next[idx] = { ...next[idx], notes: e.target.value };
+                          setPayload({ ...payload, repuestos: next });
+                        }}
+                        placeholder="Observación..."
+                        className="col-span-2 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                      />
+                      {!isReadOnly && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = (payload.repuestos || []).filter((_: any, i: number) => i !== idx);
+                            setPayload({ ...payload, repuestos: next });
+                          }}
+                          className="col-span-1 flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100"
+                          title="Quitar repuesto"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Evidencias Fotográficas (Inicio / Intermedio / Final) */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+              <label className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
+                <Camera className="h-3.5 w-3.5 text-agromar-700" /> Evidencias Fotográficas (Inicio / Intermedio / Final)
+              </label>
+              <div className="grid gap-3 sm:grid-cols-3">
+                {([
+                  { key: 'inicio', label: 'Inicio (Antes)' },
+                  { key: 'intermedio', label: 'Intermedio (Durante)' },
+                  { key: 'final', label: 'Final (Después)' },
+                ] as const).map((slot) => {
+                  const photo = (payload.evidenciasFotos as ActivityPhotos | undefined)?.[slot.key];
+                  return (
+                    <div key={slot.key} className="flex flex-col rounded-xl border border-slate-200 bg-white p-2.5">
+                      <div className="mb-1.5 flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-slate-700">{slot.label}</span>
+                        {photo && !isReadOnly && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextPhotos = { ...(payload.evidenciasFotos || {}) };
+                              delete nextPhotos[slot.key];
+                              setPayload({ ...payload, evidenciasFotos: nextPhotos });
+                            }}
+                            className="text-[10px] font-bold text-rose-600 hover:underline"
+                          >
+                            Quitar
+                          </button>
+                        )}
+                      </div>
+                      {photo ? (
+                        <div className="space-y-1">
+                          <img
+                            src={photo.dataUrl}
+                            alt={slot.label}
+                            className="h-32 w-full rounded-lg border border-slate-200 object-cover"
+                          />
+                          <p className="truncate text-[10px] text-slate-400">
+                            {photo.uploadedBy} • {photo.uploadedAt?.slice(0, 10)}
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="flex h-32 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 text-[11px] text-slate-400">
+                          Sin foto
+                        </div>
+                      )}
+                      {!isReadOnly && (
+                        <label className="mt-2 inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-agromar-300 bg-agromar-50 px-2.5 py-1.5 text-[11px] font-bold text-agromar-800 hover:bg-agromar-100">
+                          <Camera className="h-3.5 w-3.5" /> {photo ? 'Cambiar foto' : 'Subir / Tomar foto'}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              try {
+                                const dataUrl = await compressPhotoFile(file);
+                                setPayload({
+                                  ...payload,
+                                  evidenciasFotos: {
+                                    ...(payload.evidenciasFotos || {}),
+                                    [slot.key]: {
+                                      dataUrl,
+                                      uploadedBy: currentUser.fullName,
+                                      uploadedAt: new Date().toISOString(),
+                                    },
+                                  },
+                                });
+                              } catch {
+                                // ignore invalid image
+                              }
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
                   );
                 })}
               </div>

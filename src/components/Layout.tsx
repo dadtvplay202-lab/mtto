@@ -6,6 +6,7 @@ import {
   CalendarRange,
   FileSpreadsheet,
   Activity,
+  Cpu,
   Users,
   LogOut,
   Menu,
@@ -25,6 +26,7 @@ export type NavKey =
   | 'plan519'
   | 'ot505'
   | 'formats'
+  | 'equipment'
   | 'predictive'
   | 'admin';
 
@@ -80,6 +82,7 @@ export const Layout: React.FC<LayoutProps> = ({
       icon: <FileSpreadsheet className="h-5 w-5" />,
       badge: isSupervisor && pendingSignaturesCount > 0 ? pendingSignaturesCount : undefined,
     },
+    { key: 'equipment', label: 'Equipos y Repuestos', icon: <Cpu className="h-5 w-5" /> },
     { key: 'predictive', label: 'Predictivo', icon: <Activity className="h-5 w-5" /> },
     ...(isAdmin
       ? [{ key: 'admin' as NavKey, label: 'Personal y Equipos', icon: <Users className="h-5 w-5" /> }]

@@ -931,6 +931,90 @@ export async function exportOfficialFormExcel(
       }
     });
 
+    // Complementary OT details (Priority, Start/End Date-Time, Man-Hours, Spare Parts) below official signatures
+    const repuestos505: any[] = Array.isArray(p.repuestos)
+      ? p.repuestos.filter((r: any) => String(r?.name || '').trim())
+      : [];
+    const hasExtraOtData =
+      Boolean(p.prioridad) ||
+      Boolean(p.horaInicio) ||
+      Boolean(p.horaFin) ||
+      (p.horasHombre !== undefined && p.horasHombre !== '') ||
+      repuestos505.length > 0;
+
+    if (hasExtraOtData) {
+      let extraRow = sigRow + 3;
+      ws.getRow(extraRow).height = 18;
+      ws.mergeCells(extraRow, 1, extraRow, 12);
+      ws.getCell(extraRow, 1).value = 'DETALLE COMPLEMENTARIO DE ORDEN DE TRABAJO (OT)';
+      ws.getCell(extraRow, 1).font = { bold: true, size: 9, color: { argb: 'FFFFFFFF' } };
+      ws.getCell(extraRow, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+      ws.getCell(extraRow, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+      for (let c = 1; c <= 12; c++) ws.getCell(extraRow, c).border = thinBorder;
+      extraRow++;
+
+      const prioridadTxt = p.prioridad === 'CRITICA' ? 'CRÍTICA' : p.prioridad || 'MEDIA';
+      const inicioTxt = [p.fechaInicio || record.date || '', p.horaInicio || ''].filter(Boolean).join(' ');
+      const finTxt = [p.fechaFin || '', p.horaFin || ''].filter(Boolean).join(' ');
+      const hhTxt = p.horasHombre !== undefined && p.horasHombre !== '' ? `${p.horasHombre} h` : '-';
+
+      ws.getRow(extraRow).height = 18;
+      ws.mergeCells(extraRow, 1, extraRow, 3);
+      ws.mergeCells(extraRow, 4, extraRow, 6);
+      ws.mergeCells(extraRow, 7, extraRow, 9);
+      ws.mergeCells(extraRow, 10, extraRow, 12);
+      ws.getCell(extraRow, 1).value = `PRIORIDAD: ${prioridadTxt}`;
+      ws.getCell(extraRow, 4).value = `INICIO: ${inicioTxt || '-'}`;
+      ws.getCell(extraRow, 7).value = `FIN: ${finTxt || '-'}`;
+      ws.getCell(extraRow, 10).value = `HORAS HOMBRE: ${hhTxt}`;
+      for (let c = 1; c <= 12; c++) {
+        const cell = ws.getCell(extraRow, c);
+        cell.border = thinBorder;
+        cell.font = { bold: true, size: 8.5 };
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      }
+      extraRow++;
+
+      if (repuestos505.length > 0) {
+        ws.getRow(extraRow).height = 17;
+        ws.mergeCells(extraRow, 1, extraRow, 6);
+        ws.mergeCells(extraRow, 7, extraRow, 8);
+        ws.mergeCells(extraRow, 9, extraRow, 10);
+        ws.mergeCells(extraRow, 11, extraRow, 12);
+        ws.getCell(extraRow, 1).value = 'REPUESTO UTILIZADO';
+        ws.getCell(extraRow, 7).value = 'CANT.';
+        ws.getCell(extraRow, 9).value = 'UNIDAD';
+        ws.getCell(extraRow, 11).value = 'OBSERVACIÓN';
+        for (let c = 1; c <= 12; c++) {
+          const cell = ws.getCell(extraRow, c);
+          cell.border = thinBorder;
+          cell.font = { bold: true, size: 8.5 };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+          cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        }
+        extraRow++;
+
+        repuestos505.forEach((sp: any) => {
+          ws.getRow(extraRow).height = 17;
+          ws.mergeCells(extraRow, 1, extraRow, 6);
+          ws.mergeCells(extraRow, 7, extraRow, 8);
+          ws.mergeCells(extraRow, 9, extraRow, 10);
+          ws.mergeCells(extraRow, 11, extraRow, 12);
+          ws.getCell(extraRow, 1).value = sp.name || '';
+          ws.getCell(extraRow, 7).value = sp.quantity ?? '';
+          ws.getCell(extraRow, 9).value = sp.unit || 'UND';
+          ws.getCell(extraRow, 11).value = sp.notes || '';
+          for (let c = 1; c <= 12; c++) {
+            const cell = ws.getCell(extraRow, c);
+            cell.border = thinBorder;
+            cell.font = { size: 8.5 };
+            cell.alignment = { horizontal: c >= 7 && c <= 10 ? 'center' : 'left', vertical: 'middle', wrapText: true };
+          }
+          extraRow++;
+        });
+      }
+    }
+
     ws.columns = [
       { width: 11 }, { width: 11 }, { width: 11 }, { width: 5.5 },
       { width: 11 }, { width: 11 }, { width: 11 }, { width: 5.5 },

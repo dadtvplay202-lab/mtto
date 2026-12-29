@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityRecord, AppDatabase, OfficialFormRecord, OfficialFormatCode, Plan519Item, User } from './types';
+import { ActivityRecord, AppDatabase, MaterialRequest, OfficialFormRecord, OfficialFormatCode, Plan519Item, SparePartItem, SparePartUsage, User } from './types';
 import { PLANT_LINES, isAdminUser } from './data/catalog';
 import { INITIAL_DB } from './data/seedData';
 import { loadDatabase, saveDatabase } from './services/api';
@@ -9,6 +9,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { ActivitiesPage } from './pages/ActivitiesPage';
 import { Plan519Page } from './pages/Plan519Page';
 import { PreventivePage, advanceDateByFrequency, getPlanAlertStatus } from './pages/PreventivePage';
+import { EquipmentMasterPage } from './pages/EquipmentMasterPage';
 import { FormatsHubPage } from './pages/FormatsHubPage';
 import { FormatEditorPage } from './pages/FormatEditorPage';
 import { PredictivePage } from './pages/PredictivePage';
@@ -153,14 +154,66 @@ export default function App() {
     }
   };
 
+  const deductStockForParts = (
+    parts: SparePartUsage[] | undefined,
+    catalog: SparePartItem[],
+    todayIso: string,
+    recordedBy: string
+  ): { nextParts: SparePartUsage[]; nextCatalog: SparePartItem[]; changed: boolean } => {
+    if (!Array.isArray(parts) || parts.length === 0) {
+      return { nextParts: parts || [], nextCatalog: catalog, changed: false };
+    }
+    let changed = false;
+    const nextCatalog = catalog.map((s) => ({ ...s }));
+    const nextParts = parts.map((p) => {
+      if (p.stockDeducted || !p.quantity || p.quantity <= 0) return p;
+      const idx = nextCatalog.findIndex(
+        (s) =>
+          (p.sparePartId && s.id === p.sparePartId) ||
+          (p.nisiraCode && s.nisiraCode.trim().toLowerCase() === p.nisiraCode.trim().toLowerCase())
+      );
+      let unitCost = p.unitCost;
+      let sparePartId = p.sparePartId;
+      if (idx >= 0) {
+        nextCatalog[idx] = {
+          ...nextCatalog[idx],
+          stock: Math.max(0, Math.round((nextCatalog[idx].stock - p.quantity) * 100) / 100),
+          updatedAt: new Date().toISOString(),
+        };
+        if (unitCost === undefined && nextCatalog[idx].unitCost !== undefined) {
+          unitCost = nextCatalog[idx].unitCost;
+        }
+        sparePartId = nextCatalog[idx].id;
+        changed = true;
+      }
+      return {
+        ...p,
+        sparePartId,
+        unitCost,
+        date: p.date || todayIso,
+        recordedBy: p.recordedBy || recordedBy,
+        stockDeducted: true,
+      };
+    });
+    return { nextParts, nextCatalog, changed };
+  };
+
   const handleSaveActivitiesWithPlanSync = (nextActivities: ActivityRecord[]) => {
     const prevById = new Map(db.activities.map((a) => [a.id, a]));
     let nextPlan519: Plan519Item[] = [...db.plan519];
     let nextPreventivePlans = [...(db.preventivePlans || [])];
+    let nextSpareParts = [...(db.spareParts || [])];
     const normStr = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
     const todayIso = new Date().toISOString().slice(0, 10);
 
-    nextActivities.forEach((act) => {
+    const processedActivities = nextActivities.map((act) => {
+      if (!act.usedParts || !act.usedParts.some((p) => !p.stockDeducted && p.quantity > 0)) return act;
+      const res = deductStockForParts(act.usedParts, nextSpareParts, todayIso, currentUser?.fullName || '');
+      nextSpareParts = res.nextCatalog;
+      return { ...act, usedParts: res.nextParts };
+    });
+
+    processedActivities.forEach((act) => {
       const prev = prevById.get(act.id);
       const justFinished = act.status === 'TERMINADO' && prev?.status !== 'TERMINADO';
       if (!justFinished) return;
@@ -231,21 +284,60 @@ export default function App() {
       }
     });
 
-    persist({ ...db, activities: nextActivities, plan519: nextPlan519, preventivePlans: nextPreventivePlans });
+    persist({ ...db, activities: processedActivities, plan519: nextPlan519, preventivePlans: nextPreventivePlans, spareParts: nextSpareParts });
   };
 
   const handleSaveForm = (record: OfficialFormRecord, syncToPlan519?: boolean) => {
-    const exists = db.forms.some((f) => f.id === record.id);
+    let finalRecord = record;
+    let nextSpareParts = [...(db.spareParts || [])];
+    if (record.code === 'PH-R-505' && Array.isArray(record.payload?.repuestos)) {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const res = deductStockForParts(
+        record.payload.repuestos,
+        nextSpareParts,
+        record.date || todayIso,
+        currentUser?.fullName || record.createdByName
+      );
+      nextSpareParts = res.nextCatalog;
+      finalRecord = {
+        ...record,
+        payload: { ...record.payload, repuestos: res.nextParts },
+      };
+    }
+
+    const exists = db.forms.some((f) => f.id === finalRecord.id);
     const nextForms = exists
-      ? db.forms.map((f) => (f.id === record.id ? record : f))
-      : [record, ...db.forms];
+      ? db.forms.map((f) => (f.id === finalRecord.id ? finalRecord : f))
+      : [finalRecord, ...db.forms];
 
     const srcActId = editorTarget?.sourceActivity?.id;
     const nextActivities = srcActId
       ? db.activities.map((a) => {
           if (a.id !== srcActId) return a;
-          if (record.code === 'PH-R-505') return { ...a, linked505Id: record.id, linkedFormId: record.id };
-          if (record.code === 'PH-R-502') return { ...a, linked502Id: record.id };
+          if (finalRecord.code === 'PH-R-505') {
+            const p = finalRecord.payload || {};
+            const otHours = Number(p.horasHombre);
+            const mergedPhotos = p.evidenciasFotos
+              ? {
+                  inicio: p.evidenciasFotos.inicio || a.photos?.inicio,
+                  intermedio: p.evidenciasFotos.intermedio || a.photos?.intermedio,
+                  final: p.evidenciasFotos.final || a.photos?.final,
+                }
+              : a.photos;
+            return {
+              ...a,
+              linked505Id: finalRecord.id,
+              linkedFormId: finalRecord.id,
+              priority: p.prioridad || a.priority,
+              equipmentName: finalRecord.equipment?.trim() || a.equipmentName,
+              startTime: p.horaInicio || a.startTime,
+              endTime: p.horaFin || a.endTime,
+              hoursWorked: !Number.isNaN(otHours) && otHours > 0 ? otHours : a.hoursWorked,
+              photos: mergedPhotos,
+              usedParts: Array.isArray(p.repuestos) ? p.repuestos : a.usedParts,
+            };
+          }
+          if (finalRecord.code === 'PH-R-502') return { ...a, linked502Id: finalRecord.id };
           return a;
         })
       : db.activities;
@@ -271,8 +363,12 @@ export default function App() {
       ];
     }
 
-    persist({ ...db, forms: nextForms, activities: nextActivities, plan519: nextPlan519 });
+    persist({ ...db, forms: nextForms, activities: nextActivities, plan519: nextPlan519, spareParts: nextSpareParts });
     setEditorTarget(null);
+  };
+
+  const handleCreateMaterialRequest = (req: MaterialRequest) => {
+    persist({ ...db, materialRequests: [req, ...(db.materialRequests || [])] });
   };
 
   if (loading) {
@@ -318,6 +414,8 @@ export default function App() {
           currentUser={currentUser}
           users={db.users}
           lines={activeLines}
+          equipmentList={db.equipment}
+          sparePartsCatalog={db.spareParts || []}
           metaOverride={formatOverrides[editorTarget.code]}
           existingCount={db.forms.filter((f) => f.code === editorTarget.code).length}
           onSave={handleSaveForm}
@@ -336,11 +434,14 @@ export default function App() {
           activities={db.activities}
           users={db.users}
           lines={activeLines}
+          equipment={db.equipment}
+          spareParts={db.spareParts || []}
           currentUser={currentUser}
           whatsappConfig={db.whatsappConfig}
           onSaveActivities={handleSaveActivitiesWithPlanSync}
           onSaveWhatsAppConfig={(whatsappConfig) => persist({ ...db, whatsappConfig })}
           onOpenActivityFormat={handleOpenFormatFromActivity}
+          onCreateMaterialRequest={handleCreateMaterialRequest}
         />
       ) : activeNav === 'preventive' ? (
         <PreventivePage
@@ -382,6 +483,22 @@ export default function App() {
           canDelete={isAdminUser(currentUser)}
           onOpenEditor={handleOpenFormat}
           onDeleteForm={(id) => persist({ ...db, forms: db.forms.filter((f) => f.id !== id) })}
+        />
+      ) : activeNav === 'equipment' ? (
+        <EquipmentMasterPage
+          equipment={db.equipment}
+          spareParts={db.spareParts || []}
+          materialRequests={db.materialRequests || []}
+          lines={activeLines}
+          activities={db.activities}
+          forms={db.forms}
+          preventivePlans={db.preventivePlans || []}
+          predictive={db.predictive}
+          currentUser={currentUser}
+          onSaveEquipment={(equipment) => persist({ ...db, equipment })}
+          onSaveSpareParts={(spareParts) => persist({ ...db, spareParts })}
+          onSaveMaterialRequests={(materialRequests) => persist({ ...db, materialRequests })}
+          onOpenFormat={handleOpenFormat}
         />
       ) : activeNav === 'predictive' ? (
         <PredictivePage

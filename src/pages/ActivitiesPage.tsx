@@ -20,10 +20,11 @@ import {
   ArrowRightCircle,
   Play,
   Pause,
+  Package,
 } from 'lucide-react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from 'recharts';
 import ExcelJS from 'exceljs';
-import { ActivityPhotos, ActivityRecord, ActivityStatus, MaintenanceType, User, WhatsAppNotifyConfig } from '../types';
+import { ActivityPhotos, ActivityRecord, ActivityStatus, EquipmentItem, MaintenanceType, MaterialRequest, SparePartItem, SparePartUsage, User, WhatsAppNotifyConfig, WorkOrderPriority } from '../types';
 import { PLANT_LINES, isActivityAssignedToUser, isSupervisorUser } from '../data/catalog';
 import { exportActivitiesExcel } from '../services/exportExcel';
 import { exportActivitiesPdf, exportActivityPhotosPdf } from '../services/exportPdf';
@@ -32,11 +33,14 @@ interface ActivitiesPageProps {
   activities: ActivityRecord[];
   users: User[];
   lines: string[];
+  equipment?: EquipmentItem[];
+  spareParts?: SparePartItem[];
   currentUser: User;
   whatsappConfig?: WhatsAppNotifyConfig;
   onSaveActivities: (next: ActivityRecord[]) => void;
   onSaveWhatsAppConfig?: (cfg: WhatsAppNotifyConfig) => void;
   onOpenActivityFormat?: (activity: ActivityRecord, code: 'PH-R-505' | 'PH-R-502') => void;
+  onCreateMaterialRequest?: (req: MaterialRequest) => void;
 }
 
 const MONTHS_ES_SHORT: Record<string, string> = {
@@ -318,11 +322,14 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
   activities,
   users,
   lines,
+  equipment = [],
+  spareParts = [],
   currentUser,
   whatsappConfig,
   onSaveActivities,
   onSaveWhatsAppConfig,
   onOpenActivityFormat,
+  onCreateMaterialRequest,
 }) => {
   const [selectedMonth, setSelectedMonth] = useState<string>(getCurrentMonthYM);
   const [selectedWeek, setSelectedWeek] = useState<string>(getCurrentWeekLabel);
@@ -353,6 +360,9 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
   const [photoEquipment, setPhotoEquipment] = useState<string>('');
   const [photoUploadingSlot, setPhotoUploadingSlot] = useState<PhotoSlotKey | null>(null);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
+  const [partsTargetId, setPartsTargetId] = useState<string | null>(null);
+  const [partsDraft, setPartsDraft] = useState<SparePartUsage[]>([]);
+  const [partsReqSent, setPartsReqSent] = useState(false);
   const [waModalOpen, setWaModalOpen] = useState(false);
   const [waTab, setWaTab] = useState<'today' | 'config'>('today');
   const [waDate, setWaDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
@@ -389,8 +399,10 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
   const [form, setForm] = useState({
     activity: '',
     line: 'MARACUYA1',
+    equipmentName: '',
     startDate: new Date().toISOString().slice(0, 10),
     endDate: new Date().toISOString().slice(0, 10),
+    priority: 'MEDIA' as WorkOrderPriority,
     assignedPersonnel: [currentUser.fullName] as string[],
     observation: '',
     purchaseService: '',
@@ -398,7 +410,6 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
     status: 'PROGRAMADO' as ActivityStatus,
     maintenanceType: 'PREVENTIVO' as MaintenanceType,
     week: 'SEMANA N°4',
-    hoursWorked: '',
   });
 
   const isSup = isSupervisorUser(currentUser);
@@ -414,8 +425,18 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
     return () => window.clearInterval(id);
   }, [hasRunningTimer]);
 
+  const getLocalDateTime = (d = new Date()) => {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return {
+      date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+      time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
+    };
+  };
+
   const handleStartTimer = (a: ActivityRecord) => {
     if (!isSup && a.status === 'TERMINADO') return;
+    const nowDate = new Date();
+    const { date: nowDay, time: nowTime } = getLocalDateTime(nowDate);
     onSaveActivities(
       activities.map((item) => {
         if (item.id !== a.id) return item;
@@ -424,7 +445,9 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
         return {
           ...item,
           status: nextStatus,
-          timerRunningSince: new Date().toISOString(),
+          startDate: item.startDate || nowDay,
+          startTime: item.startTime || nowTime,
+          timerRunningSince: nowDate.toISOString(),
           timerPauseReason: undefined,
         };
       })
@@ -608,6 +631,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
 
   const filtered = useMemo(() => {
     const list = monthScoped.filter((a) => {
+      if (!isSup && a.status === 'TERMINADO') return false;
       const q = search.toLowerCase();
       const canonicalList = (a.assignedPersonnel || []).map((p) => resolveCanonicalPerson(p, users));
       const matchesSearch =
@@ -644,6 +668,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
         : bDate.localeCompare(aDate);
     });
   }, [
+    isSup,
     monthScoped,
     search,
     statusFilter,
@@ -686,8 +711,10 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
     setForm({
       activity: '',
       line: 'MARACUYA1',
+      equipmentName: '',
       startDate: `${selectedMonth === 'ALL' ? '2026-12' : selectedMonth}-01`,
       endDate: `${selectedMonth === 'ALL' ? '2026-12' : selectedMonth}-01`,
+      priority: 'MEDIA',
       assignedPersonnel: [currentUser.fullName],
       observation: '',
       purchaseService: '',
@@ -695,7 +722,6 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
       status: 'PROGRAMADO',
       maintenanceType: 'PREVENTIVO',
       week: selectedWeek === 'TODAS' ? 'SEMANA N°4' : selectedWeek,
-      hoursWorked: '',
     });
     setShowForm(true);
     scrollToForm();
@@ -709,8 +735,10 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
     setForm({
       activity: a.activity,
       line: a.line,
+      equipmentName: a.equipmentName || '',
       startDate: a.startDate,
       endDate: a.endDate,
+      priority: a.priority || (a.status === 'EMERGENCIA' || a.maintenanceType === 'EMERGENCIA' ? 'CRITICA' : 'MEDIA'),
       assignedPersonnel: shortList,
       observation: a.observation || '',
       purchaseService: a.purchaseService || '',
@@ -718,7 +746,6 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
       status: a.status,
       maintenanceType: a.maintenanceType || 'PREVENTIVO',
       week: a.week || 'SEMANA N°4',
-      hoursWorked: typeof a.hoursWorked === 'number' && a.hoursWorked > 0 ? String(a.hoursWorked) : '',
     });
     setShowForm(true);
     scrollToForm();
@@ -800,8 +827,10 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
           month: monthVal,
           week: form.week,
           activity: form.activity.trim(),
+          equipmentName: form.equipmentName.trim() || a.equipmentName,
           startDate: form.startDate,
           endDate: form.endDate,
+          priority: form.priority,
           line: form.line,
           assignedPersonnel: nextAssigned,
           observation: form.observation,
@@ -809,7 +838,6 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
           purchaseStatus: form.purchaseStatus,
           status: form.status,
           maintenanceType: form.maintenanceType,
-          hoursWorked: form.hoursWorked !== '' ? Math.max(0, Number(form.hoursWorked) || 0) : a.hoursWorked,
         };
         return updatedItem;
       });
@@ -842,8 +870,10 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
         month: monthVal,
         week: form.week,
         activity: form.activity.trim(),
+        equipmentName: form.equipmentName.trim() || undefined,
         startDate: form.startDate,
         endDate: form.endDate,
+        priority: form.priority,
         line: form.line,
         assignedPersonnel: form.assignedPersonnel.length > 0 ? form.assignedPersonnel : [currentUser.fullName],
         observation: form.observation,
@@ -851,7 +881,6 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
         purchaseStatus: form.purchaseStatus,
         status: form.status,
         maintenanceType: form.maintenanceType,
-        hoursWorked: form.hoursWorked !== '' ? Math.max(0, Number(form.hoursWorked) || 0) : undefined,
         createdBy: currentUser.fullName,
         createdAt: new Date().toISOString(),
       };
@@ -929,13 +958,19 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
       return;
     }
     const now = Date.now();
+    const { date: nowDay, time: nowTime } = getLocalDateTime(new Date(now));
     onSaveActivities(
       activities.map((a) => {
         if (a.id !== photoTargetId) return a;
         const timerUpdates = markFinished && a.timerRunningSince ? finalizeTimerFields(a, now) : {};
+        const finishTimeUpdates =
+          markFinished && (a.status !== 'TERMINADO' || !a.endTime)
+            ? { endDate: nowDay, endTime: nowTime }
+            : {};
         return {
           ...a,
           ...timerUpdates,
+          ...finishTimeUpdates,
           photos: { ...photoDraft },
           stoppedProduction: photoStoppedProd,
           downtimeMinutes: photoStoppedProd ? Math.max(0, photoDowntimeMin) : 0,
@@ -962,6 +997,8 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
       return;
     }
 
+    const now = Date.now();
+    const { date: nowDay, time: nowTime } = getLocalDateTime(new Date(now));
     onSaveActivities(
       activities.map((a) => {
         if (a.id !== progressTargetId) return a;
@@ -969,7 +1006,11 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
         if (pct >= 100) nextStatus = 'TERMINADO';
         else if (pct > 0 && (a.status === 'PROGRAMADO' || a.status === 'PENDIENTE')) nextStatus = 'PROCESO';
         const addedHours = progressHours !== '' ? Math.max(0, Number(progressHours) || 0) : 0;
-        const timerUpdates = nextStatus === 'TERMINADO' && a.timerRunningSince ? finalizeTimerFields(a, Date.now()) : {};
+        const timerUpdates = nextStatus === 'TERMINADO' && a.timerRunningSince ? finalizeTimerFields(a, now) : {};
+        const finishTimeUpdates =
+          nextStatus === 'TERMINADO' && (a.status !== 'TERMINADO' || !a.endTime)
+            ? { endDate: nowDay, endTime: nowTime }
+            : {};
         const baseHours = timerUpdates.hoursWorked ?? a.hoursWorked ?? 0;
         const nextTotalHours = Math.round((baseHours + addedHours) * 10) / 10;
         const nextLog = [
@@ -985,6 +1026,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
         return {
           ...a,
           ...timerUpdates,
+          ...finishTimeUpdates,
           progress: pct,
           hoursWorked: nextTotalHours > 0 ? nextTotalHours : a.hoursWorked,
           stoppedProduction: progressStoppedProd,
@@ -1007,12 +1049,16 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
       return;
     }
     const now = Date.now();
+    const { date: nowDay, time: nowTime } = getLocalDateTime(new Date(now));
     onSaveActivities(
       activities.map((a) =>
         a.id === id
           ? {
               ...a,
               ...(status === 'TERMINADO' && a.timerRunningSince ? finalizeTimerFields(a, now) : {}),
+              ...(status === 'TERMINADO' && (a.status !== 'TERMINADO' || !a.endTime)
+                ? { endDate: nowDay, endTime: nowTime }
+                : {}),
               status,
               progress: status === 'TERMINADO' ? 100 : a.progress,
             }
@@ -1454,7 +1500,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-bold text-slate-600">FECHA INICIO</label>
+              <label className="mb-1 block text-xs font-bold text-slate-600">FECHA INICIO (PROGRAMADA)</label>
               <input
                 type="date"
                 value={form.startDate}
@@ -1464,13 +1510,46 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-bold text-slate-600">FECHA FIN</label>
+              <label className="mb-1 block text-xs font-bold text-slate-600">FECHA FIN (PROGRAMADA)</label>
               <input
                 type="date"
                 value={form.endDate}
                 onChange={(e) => setForm({ ...form, endDate: e.target.value })}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
               />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-600">PRIORIDAD</label>
+              <select
+                value={form.priority}
+                onChange={(e) => setForm({ ...form, priority: e.target.value as WorkOrderPriority })}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
+              >
+                <option value="BAJA">🟢 BAJA</option>
+                <option value="MEDIA">🔵 MEDIA</option>
+                <option value="ALTA">🟠 ALTA</option>
+                <option value="CRITICA">🔴 CRÍTICA</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-600">EQUIPO INVOLUCRADO</label>
+              <input
+                type="text"
+                list="equipment-master-list"
+                value={form.equipmentName}
+                onChange={(e) => setForm({ ...form, equipmentName: e.target.value })}
+                placeholder="Buscar del maestro o escribir equipo..."
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+              <datalist id="equipment-master-list">
+                {equipment.map((eq) => (
+                  <option key={eq.id} value={`${eq.code} - ${eq.name}`}>
+                    {eq.line} • {eq.zone}
+                  </option>
+                ))}
+              </datalist>
             </div>
 
             <div>
@@ -1526,19 +1605,6 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                 <option value="EMERGENCIA">EMERGENCIA</option>
                 <option value="PREDICTIVO">PREDICTIVO</option>
               </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-bold text-slate-600">HORAS HOMBRE (H-H)</label>
-              <input
-                type="number"
-                step="0.5"
-                min="0"
-                value={form.hoursWorked}
-                onChange={(e) => setForm({ ...form, hoursWorked: e.target.value })}
-                placeholder="Ej: 4.5"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
-              />
             </div>
 
             <div className="sm:col-span-2 lg:col-span-4 space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
@@ -1831,15 +1897,43 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
               {filtered.map((a, idx) => (
                 <tr key={a.id} className="hover:bg-slate-50">
                   <td className="border border-slate-200 px-2 py-2 text-center font-bold text-slate-500">{idx + 1}</td>
-                  <td className="border border-slate-200 px-3 py-2 font-medium text-slate-900">{a.activity}</td>
+                  <td className="border border-slate-200 px-3 py-2 font-medium text-slate-900">
+                    <div>{a.activity}</div>
+                    {(a.priority || a.equipmentName) && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        {a.priority && (
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[9px] font-extrabold ${
+                              a.priority === 'CRITICA'
+                                ? 'bg-red-100 text-red-800'
+                                : a.priority === 'ALTA'
+                                ? 'bg-amber-100 text-amber-800'
+                                : a.priority === 'MEDIA'
+                                ? 'bg-blue-100 text-blue-800'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {a.priority === 'CRITICA' ? 'CRÍTICA' : a.priority}
+                          </span>
+                        )}
+                        {a.equipmentName && (
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-semibold text-slate-600">
+                            {a.equipmentName}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </td>
                   <td className="whitespace-nowrap border border-slate-200 px-2 py-2 text-center text-slate-700">
-                    {a.startDate || '-'}
+                    <div>{a.startDate || '-'}</div>
+                    {a.startTime && <div className="text-[10px] font-semibold text-slate-400">{a.startTime}</div>}
                   </td>
                   <td className="whitespace-nowrap border border-slate-200 px-2 py-2 text-center font-extrabold text-red-700">
                     {a.line}
                   </td>
                   <td className="whitespace-nowrap border border-slate-200 px-2 py-2 text-center text-slate-700">
-                    {a.endDate || '-'}
+                    <div>{a.endDate || '-'}</div>
+                    {a.endTime && <div className="text-[10px] font-semibold text-slate-400">{a.endTime}</div>}
                   </td>
                   <td className="border border-slate-200 px-2 py-2 text-slate-800">
                     {Array.from(
@@ -2007,6 +2101,23 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                           >
                             <Camera className="h-3.5 w-3.5" />
                             <span>{pCount}/3</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPartsTargetId(a.id);
+                              setPartsDraft(Array.isArray(a.usedParts) ? a.usedParts.map((p) => ({ ...p })) : []);
+                              setPartsReqSent(false);
+                            }}
+                            className={`inline-flex items-center gap-0.5 rounded-md border px-1.5 py-1 text-[10px] font-extrabold transition ${
+                              (a.usedParts?.length || 0) > 0
+                                ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                                : 'border-slate-200 bg-white text-slate-600 hover:border-amber-400 hover:bg-amber-50'
+                            }`}
+                            title="Repuestos utilizados en esta actividad / Solicitar material"
+                          >
+                            <Package className="h-3 w-3" />
+                            <span>{a.usedParts?.length || 0}</span>
                           </button>
                           {onOpenActivityFormat && (
                             <>
@@ -2979,6 +3090,245 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                     ⏸ {reason}
                   </button>
                 ))}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Spare Parts Used per Activity Modal */}
+      {partsTargetId && (() => {
+        const target = activities.find((a) => a.id === partsTargetId);
+        if (!target) return null;
+        const isLocked = !isSup && target.status === 'TERMINADO';
+        const totalCost = partsDraft.reduce((s, p) => s + (p.quantity || 0) * (p.unitCost || 0), 0);
+
+        const handleSaveActivityParts = () => {
+          const cleaned = partsDraft.filter((p) => p.name.trim() && p.quantity > 0);
+          onSaveActivities(
+            activities.map((a) => (a.id === target.id ? { ...a, usedParts: cleaned } : a))
+          );
+          setPartsTargetId(null);
+        };
+
+        const handleSendMaterialReq = () => {
+          if (!onCreateMaterialRequest) return;
+          const cleaned = partsDraft.filter((p) => p.name.trim() && p.quantity > 0);
+          if (cleaned.length === 0) return;
+          const todayIso = new Date().toISOString().slice(0, 10);
+          onCreateMaterialRequest({
+            id: `sol-${Date.now()}`,
+            code: `SOL-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`,
+            date: todayIso,
+            requestedBy: currentUser.fullName,
+            line: target.line,
+            equipmentName: target.equipmentName,
+            activityId: target.id,
+            activityTitle: target.activity,
+            priority: target.priority || 'MEDIA',
+            status: 'PENDIENTE',
+            items: cleaned.map((p) => ({
+              sparePartId: p.sparePartId,
+              nisiraCode: p.nisiraCode,
+              name: p.name,
+              quantity: p.quantity,
+              unit: p.unit || 'UND',
+              estimatedCost: p.unitCost,
+            })),
+            notes: `Solicitado desde actividad: ${target.activity}`,
+            updatedAt: new Date().toISOString(),
+          });
+          setPartsReqSent(true);
+        };
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/60 p-3 pt-8 backdrop-blur-xs"
+            onClick={() => setPartsTargetId(null)}
+          >
+            <div
+              className="w-full max-w-2xl rounded-2xl bg-white p-5 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mb-3 flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+                <div>
+                  <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900">
+                    REPUESTOS Y MATERIALES DE LA ACTIVIDAD
+                  </span>
+                  <h3 className="mt-1 text-sm font-extrabold text-slate-900">{target.activity}</h3>
+                  <p className="text-[11px] text-slate-500">
+                    {target.line} {target.equipmentName ? `• ${target.equipmentName}` : ''} • Al guardar se descuenta automáticamente del stock NISIRA.
+                  </p>
+                </div>
+                <button type="button" onClick={() => setPartsTargetId(null)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              {partsReqSent && (
+                <div className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
+                  ✓ Solicitud de materiales enviada al módulo Equipos y Repuestos → Solicitudes.
+                </div>
+              )}
+
+              {!isLocked && (
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  {spareParts.length > 0 && (
+                    <select
+                      defaultValue=""
+                      onChange={(e) => {
+                        const sel = spareParts.find((s) => s.id === e.target.value);
+                        if (!sel) return;
+                        setPartsDraft((prev) => [
+                          ...prev,
+                          {
+                            sparePartId: sel.id,
+                            nisiraCode: sel.nisiraCode,
+                            name: `${sel.nisiraCode} - ${sel.name}`,
+                            quantity: 1,
+                            unit: sel.unit || 'UND',
+                            unitCost: sel.unitCost,
+                            date: new Date().toISOString().slice(0, 10),
+                            recordedBy: currentUser.fullName,
+                            notes: '',
+                          },
+                        ]);
+                        e.target.value = '';
+                      }}
+                      className="flex-1 min-w-[220px] rounded-xl border border-blue-300 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-900"
+                    >
+                      <option value="">+ Elegir repuesto del catálogo NISIRA ({spareParts.length})...</option>
+                      {spareParts.map((sp) => (
+                        <option key={sp.id} value={sp.id}>
+                          [{sp.nisiraCode}] {sp.name} — Stock: {sp.stock} {sp.unit}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPartsDraft((prev) => [
+                        ...prev,
+                        {
+                          name: '',
+                          quantity: 1,
+                          unit: 'UND',
+                          date: new Date().toISOString().slice(0, 10),
+                          recordedBy: currentUser.fullName,
+                          notes: '',
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 rounded-xl bg-agromar-700 px-3 py-2 text-xs font-bold text-white hover:bg-agromar-800"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Agregar Manual
+                  </button>
+                </div>
+              )}
+
+              {partsDraft.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 py-6 text-center text-xs text-slate-400">
+                  No hay repuestos registrados para esta actividad.
+                </p>
+              ) : (
+                <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
+                  {partsDraft.map((sp, idx) => (
+                    <div key={idx} className="grid grid-cols-12 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-2">
+                      <input
+                        disabled={isLocked}
+                        value={sp.name}
+                        onChange={(e) => {
+                          const next = [...partsDraft];
+                          next[idx] = { ...next[idx], name: e.target.value };
+                          setPartsDraft(next);
+                        }}
+                        placeholder="Descripción / Código repuesto"
+                        className="col-span-5 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                      />
+                      <input
+                        disabled={isLocked || sp.stockDeducted}
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        value={sp.quantity}
+                        onChange={(e) => {
+                          const next = [...partsDraft];
+                          next[idx] = { ...next[idx], quantity: Math.max(0, Number(e.target.value) || 0) };
+                          setPartsDraft(next);
+                        }}
+                        className="col-span-2 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-center text-xs font-bold"
+                      />
+                      <input
+                        disabled={isLocked}
+                        value={sp.unit}
+                        onChange={(e) => {
+                          const next = [...partsDraft];
+                          next[idx] = { ...next[idx], unit: e.target.value };
+                          setPartsDraft(next);
+                        }}
+                        className="col-span-2 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-center text-xs"
+                      />
+                      <input
+                        disabled={isLocked}
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={sp.unitCost ?? ''}
+                        onChange={(e) => {
+                          const next = [...partsDraft];
+                          next[idx] = { ...next[idx], unitCost: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value) || 0) };
+                          setPartsDraft(next);
+                        }}
+                        placeholder="S/ u."
+                        title="Costo unitario (S/)"
+                        className="col-span-2 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-right text-xs"
+                      />
+                      {!isLocked && (
+                        <button
+                          type="button"
+                          onClick={() => setPartsDraft(partsDraft.filter((_, i) => i !== idx))}
+                          className="col-span-1 flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 py-1.5 text-rose-600 hover:bg-rose-100"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                <div className="text-xs font-bold text-slate-700">
+                  Costo estimado: <span className="text-agromar-800">S/ {totalCost.toFixed(2)}</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {!isLocked && onCreateMaterialRequest && partsDraft.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleSendMaterialReq}
+                      className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100"
+                    >
+                      Solicitar Material a Almacén
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setPartsTargetId(null)}
+                    className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                  >
+                    Cerrar
+                  </button>
+                  {!isLocked && (
+                    <button
+                      type="button"
+                      onClick={handleSaveActivityParts}
+                      className="rounded-xl bg-agromar-700 px-4 py-2 text-xs font-bold text-white hover:bg-agromar-800"
+                    >
+                      Guardar Consumo
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </div>

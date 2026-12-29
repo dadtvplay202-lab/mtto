@@ -34,6 +34,77 @@ export interface User {
 
 export type ActivityStatus = 'TERMINADO' | 'PROCESO' | 'PENDIENTE' | 'EMERGENCIA' | 'PROGRAMADO';
 export type MaintenanceType = 'PREVENTIVO' | 'CORRECTIVO' | 'EMERGENCIA' | 'PREDICTIVO';
+export type WorkOrderPriority = 'BAJA' | 'MEDIA' | 'ALTA' | 'CRITICA';
+
+export interface SparePartUsage {
+  sparePartId?: string;
+  nisiraCode?: string;
+  name: string;
+  quantity: number;
+  unit: string;
+  unitCost?: number;
+  date?: string;
+  recordedBy?: string;
+  stockDeducted?: boolean;
+  notes?: string;
+}
+
+export type MaterialRequestStatus = 'PENDIENTE' | 'APROBADO' | 'EN_COMPRA' | 'ENTREGADO' | 'RECHAZADO';
+
+export interface MaterialRequestItem {
+  sparePartId?: string;
+  nisiraCode?: string;
+  name: string;
+  quantity: number;
+  unit: string;
+  estimatedCost?: number;
+}
+
+export interface MaterialRequest {
+  id: string;
+  code: string; // e.g. SOL-2026-0001
+  date: string; // YYYY-MM-DD
+  requestedBy: string;
+  line?: string;
+  equipmentName?: string;
+  activityId?: string;
+  activityTitle?: string;
+  priority: WorkOrderPriority;
+  status: MaterialRequestStatus;
+  items: MaterialRequestItem[];
+  notes?: string;
+  approvedBy?: string;
+  updatedAt?: string;
+}
+
+export type EquipmentCategory =
+  | 'EVAPORADOR'
+  | 'PASTEURIZADOR'
+  | 'CENTRIFUGA'
+  | 'EXTRACTORA'
+  | 'BOMBA'
+  | 'MOTOR_ELECTRICO'
+  | 'COMPRESOR'
+  | 'TABLERO_ELECTRICO'
+  | 'CALDERO'
+  | 'INTERCAMBIADOR'
+  | 'FAJA_TRANSP'
+  | 'OTRO';
+
+export interface SparePartItem {
+  id: string;
+  nisiraCode: string;
+  name: string;
+  category?: string;
+  unit: string;
+  stock: number;
+  minStock?: number;
+  warehouseLocation?: string;
+  unitCost?: number;
+  brand?: string;
+  active: boolean;
+  updatedAt?: string;
+}
 
 export interface ActivityProgressEntry {
   date: string;
@@ -62,6 +133,9 @@ export interface ActivityRecord {
   activity: string;
   startDate: string; // YYYY-MM-DD
   endDate: string;   // YYYY-MM-DD
+  startTime?: string; // HH:mm
+  endTime?: string;   // HH:mm
+  priority?: WorkOrderPriority;
   line: string;
   assignedPersonnel: string[]; // multiple technicians
   observation: string;
@@ -79,6 +153,7 @@ export interface ActivityRecord {
   equipmentName?: string; // Equipo para cálculo de MTTR / MTBF
   progressLog?: ActivityProgressEntry[];
   photos?: ActivityPhotos;
+  usedParts?: SparePartUsage[];
   linkedFormId?: string;
   linked505Id?: string;
   linked502Id?: string;
@@ -180,10 +255,23 @@ export interface PredictiveReading {
 export interface EquipmentItem {
   id: string;
   code: string;
+  nisiraCode?: string;
   name: string;
+  category?: EquipmentCategory;
   line: string;
   zone: string;
+  location?: string;
+  brand?: string;
+  model?: string;
+  serialNumber?: string;
   powerHp?: string;
+  voltage?: string;
+  amperage?: string;
+  rpm?: string;
+  year?: string;
+  techSheetNotes?: string;
+  techSheetUrl?: string;
+  photoDataUrl?: string;
   criticality: 'ALTA' | 'MEDIA' | 'BAJA';
   active: boolean;
 }
@@ -240,6 +328,8 @@ export interface PreventivePlan {
 export interface AppDatabase {
   users: User[];
   equipment: EquipmentItem[];
+  spareParts?: SparePartItem[];
+  materialRequests?: MaterialRequest[];
   lines?: string[];
   formatOverrides?: Record<string, FormatMetaOverride>;
   whatsappConfig?: WhatsAppNotifyConfig;
