@@ -2622,7 +2622,6 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
       {showSpForm && (
         <div
           className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/60 p-3 pt-8 backdrop-blur-xs"
-          onClick={() => setShowSpForm(false)}
         >
           <div
             className="w-full max-w-xl rounded-2xl bg-white p-5 shadow-2xl"
