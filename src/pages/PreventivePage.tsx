@@ -27,6 +27,7 @@ import {
 } from '../types';
 import { isSupervisorUser } from '../data/catalog';
 import { StatusBadge } from '../components/StatusBadge';
+import { SearchableSelect } from '../components/SearchableSelect';
 
 interface PreventivePageProps {
   plans: PreventivePlan[];
@@ -180,6 +181,24 @@ export const PreventivePage: React.FC<PreventivePageProps> = ({
   const activeTechs = useMemo(
     () => users.filter((u) => u.active && !isSupervisorUser(u)),
     [users]
+  );
+  const catalogOptions = useMemo(
+    () => [
+      { value: '', label: '-- Elegir o escribir abajo --' },
+      ...equipment.map((eq) => ({
+        value: eq.id,
+        label: `${eq.name} (${eq.line})`,
+        searchText: `${eq.code} ${eq.nisiraCode || ''}`,
+      })),
+    ],
+    [equipment]
+  );
+  const lineOptions = useMemo(
+    () => [
+      ...(form.line && !lines.includes(form.line) ? [{ value: form.line, label: form.line }] : []),
+      ...lines.map((line) => ({ value: line, label: line })),
+    ],
+    [lines, form.line]
   );
 
   const stats = useMemo(() => {
@@ -680,26 +699,22 @@ export const PreventivePage: React.FC<PreventivePageProps> = ({
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-600">EQUIPO DEL CATÁLOGO</label>
-                  <select
+                  <SearchableSelect
+                    options={catalogOptions}
                     value={form.equipmentId}
-                    onChange={(e) => {
-                      const eq = equipment.find((x) => x.id === e.target.value);
-                      setForm({
-                        ...form,
-                        equipmentId: e.target.value,
-                        equipmentName: eq ? eq.name : form.equipmentName,
-                        line: eq ? eq.line : form.line,
-                      });
+                    onChange={(equipmentId) => {
+                      const eq = equipment.find((item) => item.id === equipmentId);
+                      setForm((previous) => ({
+                        ...previous,
+                        equipmentId,
+                        equipmentName: eq ? eq.name : previous.equipmentName,
+                        line: eq ? eq.line : previous.line,
+                      }));
                     }}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
-                  >
-                    <option value="">-- Elegir o escribir abajo --</option>
-                    {equipment.map((eq) => (
-                      <option key={eq.id} value={eq.id}>
-                        {eq.name} ({eq.line})
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="-- Elegir o escribir abajo --"
+                    searchPlaceholder="Buscar equipo o código..."
+                    ariaLabel="Equipo del catálogo"
+                  />
                 </div>
 
                 <div>
@@ -715,15 +730,14 @@ export const PreventivePage: React.FC<PreventivePageProps> = ({
 
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-600">LÍNEA / ÁREA *</label>
-                  <select
+                  <SearchableSelect
+                    options={lineOptions}
                     value={form.line}
-                    onChange={(e) => setForm({ ...form, line: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
-                  >
-                    {lines.map((l) => (
-                      <option key={l} value={l}>{l}</option>
-                    ))}
-                  </select>
+                    onChange={(line) => setForm((previous) => ({ ...previous, line }))}
+                    placeholder="Elegir línea / área"
+                    searchPlaceholder="Buscar línea o área..."
+                    ariaLabel="Línea o área"
+                  />
                 </div>
 
                 <div>
