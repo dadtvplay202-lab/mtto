@@ -28,6 +28,7 @@ import {
 import {
   ActivityRecord,
   EquipmentCategory,
+  EquipmentCategoryItem,
   EquipmentItem,
   MaterialRequest,
   MaterialRequestItem,
@@ -50,6 +51,7 @@ import { SearchableSelect } from '../components/SearchableSelect';
 interface EquipmentMasterPageProps {
   section?: 'equipment' | 'materials';
   equipment: EquipmentItem[];
+  equipmentCategories: EquipmentCategoryItem[];
   spareParts: SparePartItem[];
   materialRequests: MaterialRequest[];
   lines: string[];
@@ -61,6 +63,7 @@ interface EquipmentMasterPageProps {
   users?: User[];
   whatsappConfig?: WhatsAppNotifyConfig;
   onSaveEquipment: (next: EquipmentItem[]) => void;
+  onSaveEquipmentCategories: (next: EquipmentCategoryItem[]) => void;
   onSaveSpareParts: (next: SparePartItem[]) => void;
   onSaveMaterialRequests: (next: MaterialRequest[]) => void;
   onSaveLines?: (next: string[]) => void;
@@ -83,16 +86,6 @@ export const EQUIPMENT_CATEGORIES: { key: EquipmentCategory; label: string }[] =
   { key: 'FAJA_TRANSP', label: 'Faja / Elevador / Transportador' },
   { key: 'OTRO', label: 'Otro Equipo' },
 ];
-
-const EQUIPMENT_CATEGORY_OPTIONS = EQUIPMENT_CATEGORIES.map((category) => ({
-  value: category.key,
-  label: category.label,
-  searchText: category.key,
-}));
-
-const CATEGORY_LABEL_MAP: Record<string, string> = Object.fromEntries(
-  EQUIPMENT_CATEGORIES.map((c) => [c.key, c.label])
-);
 
 function inferCategory(text: string): EquipmentCategory {
   const up = text.toUpperCase();
@@ -188,6 +181,7 @@ function matchesEquipment(eq: EquipmentItem, candidateName?: string, candidateLi
 export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
   section = 'equipment',
   equipment,
+  equipmentCategories,
   spareParts,
   materialRequests,
   lines,
@@ -199,6 +193,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
   users = [],
   whatsappConfig,
   onSaveEquipment,
+  onSaveEquipmentCategories,
   onSaveSpareParts,
   onSaveMaterialRequests,
   onSaveLines,
@@ -243,6 +238,9 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
   const [eqCatFilter, setEqCatFilter] = useState<string>('ALL');
   const [eqLineFilter, setEqLineFilter] = useState<string>('ALL');
   const [eqCritFilter, setEqCritFilter] = useState<string>('ALL');
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [categoryError, setCategoryError] = useState('');
   const [showEqForm, setShowEqForm] = useState(false);
   const [editingEqId, setEditingEqId] = useState<string | null>(null);
   const [detailEqId, setDetailEqId] = useState<string | null>(null);
@@ -277,6 +275,26 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
     photoDataUrl: '',
   };
   const [eqForm, setEqForm] = useState(emptyEqForm);
+  const categoryList = useMemo(() => {
+    const byKey = new Map<string, EquipmentCategoryItem>();
+    [...EQUIPMENT_CATEGORIES, ...equipmentCategories].forEach((category) => {
+      byKey.set(category.key, category);
+    });
+    equipment.forEach((item) => {
+      if (item.category && !byKey.has(item.category)) {
+        byKey.set(item.category, { key: item.category, label: item.category.replace(/_/g, ' ') });
+      }
+    });
+    return Array.from(byKey.values());
+  }, [equipmentCategories, equipment]);
+  const categoryOptions = useMemo(
+    () => categoryList.map((category) => ({ value: category.key, label: category.label, searchText: category.key })),
+    [categoryList]
+  );
+  const categoryLabelMap = useMemo(
+    () => Object.fromEntries(categoryList.map((category) => [category.key, category.label])),
+    [categoryList]
+  );
   const equipmentLineOptions = useMemo(
     () => [
       ...(eqForm.line && !lines.includes(eqForm.line) ? [{ value: eqForm.line, label: eqForm.line }] : []),
@@ -396,8 +414,33 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
   const pagedSpares = filteredSpares.slice((visibleSpPage - 1) * 100, visibleSpPage * 100);
 
   // Equipment CRUD
+  const handleAddEquipmentCategory = () => {
+    const label = newCategoryName.trim().replace(/\s+/g, ' ');
+    const key = label.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    if (!key) {
+      setCategoryError('Escribe un nombre para la categoría.');
+      return;
+    }
+    const existing = categoryList.find((category) =>
+      category.key === key || norm(category.label) === norm(label)
+    );
+    if (existing) {
+      setEqForm((previous) => ({ ...previous, category: existing.key }));
+    } else {
+      onSaveEquipmentCategories([...equipmentCategories, { key, label }]);
+      setEqForm((previous) => ({ ...previous, category: key }));
+    }
+    setNewCategoryName('');
+    setCategoryError('');
+    setAddingCategory(false);
+  };
+
   const openNewEquipment = () => {
     setEditingEqId(null);
+    setAddingCategory(false);
+    setNewCategoryName('');
+    setCategoryError('');
     setEqForm({
       ...emptyEqForm,
       code: `EQ-${String(equipment.length + 1).padStart(3, '0')}`,
@@ -408,6 +451,9 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
 
   const openEditEquipment = (eq: EquipmentItem) => {
     setEditingEqId(eq.id);
+    setAddingCategory(false);
+    setNewCategoryName('');
+    setCategoryError('');
     setEqForm({
       code: eq.code || '',
       nisiraCode: eq.nisiraCode || '',
@@ -589,7 +635,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
         eq.code,
         eq.nisiraCode || '',
         eq.name,
-        CATEGORY_LABEL_MAP[eq.category || inferCategory(eq.name)] || '',
+        categoryLabelMap[eq.category || inferCategory(eq.name)] || '',
         eq.line,
         eq.location || eq.zone || '',
         eq.brand || '',
@@ -824,7 +870,9 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
         const rawNisira = (cNisira > 0 ? cellStr(row.getCell(cNisira).value) : '').toUpperCase();
         const code = rawCode || rawNisira || `EQ-${String(nextList.length + 1).padStart(3, '0')}`;
         const rawCat = cCat > 0 ? cellStr(row.getCell(cCat).value) : '';
-        const cat = inferCategory(`${rawCat} ${name}`);
+        const cat = categoryList.find((category) =>
+          norm(category.key) === norm(rawCat) || norm(category.label) === norm(rawCat)
+        )?.key || inferCategory(`${rawCat} ${name}`);
         const rawLine = (cLine > 0 ? cellStr(row.getCell(cLine).value) : '').toUpperCase();
         const line = lines.find((l) => norm(l) === norm(rawLine)) || rawLine || lines[0] || 'PLANTA';
         const loc = cLoc > 0 ? cellStr(row.getCell(cLoc).value) : '';
@@ -1422,7 +1470,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
                 className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
               >
                 <option value="ALL">Todas las categorías</option>
-                {EQUIPMENT_CATEGORIES.map((c) => (
+                {categoryList.map((c) => (
                   <option key={c.key} value={c.key}>{c.label}</option>
                 ))}
               </select>
@@ -1492,7 +1540,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
                           <td className="px-3 py-2.5">
                             <div className="font-bold text-slate-900">{eq.name}</div>
                             <span className="mt-0.5 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                              {CATEGORY_LABEL_MAP[catKey] || catKey}
+                              {categoryLabelMap[catKey] || catKey}
                             </span>
                             {eq.subcategory && <div className="text-[10px] text-slate-500">{eq.subcategory}</div>}
                           </td>
@@ -2282,15 +2330,47 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-bold text-slate-600">CATEGORÍA</label>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label className="text-[11px] font-bold text-slate-600">CATEGORÍA</label>
+                  {isSup && (
+                    <button
+                      type="button"
+                      onClick={() => { setAddingCategory((previous) => !previous); setCategoryError(''); }}
+                      className="text-[11px] font-bold text-agromar-700 hover:underline"
+                    >
+                      + Agregar categoría
+                    </button>
+                  )}
+                </div>
                 <SearchableSelect
-                  options={EQUIPMENT_CATEGORY_OPTIONS}
+                  options={categoryOptions}
                   value={eqForm.category}
                   onChange={(category) => setEqForm((previous) => ({ ...previous, category: category as EquipmentCategory }))}
                   placeholder="Elegir categoría"
                   searchPlaceholder="Buscar categoría..."
                   ariaLabel="Categoría del equipo"
                 />
+                {addingCategory && (
+                  <div className="mt-2 flex gap-1.5">
+                    <input
+                      autoFocus
+                      value={newCategoryName}
+                      maxLength={70}
+                      onChange={(event) => { setNewCategoryName(event.target.value); setCategoryError(''); }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') { event.preventDefault(); handleAddEquipmentCategory(); }
+                        if (event.key === 'Escape') setAddingCategory(false);
+                      }}
+                      placeholder="Nueva categoría"
+                      aria-label="Nombre de la nueva categoría"
+                      className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2 py-1.5 text-xs"
+                    />
+                    <button type="button" onClick={handleAddEquipmentCategory} className="rounded-lg bg-agromar-700 px-2.5 py-1.5 text-xs font-bold text-white">
+                      Guardar
+                    </button>
+                  </div>
+                )}
+                {categoryError && <p className="mt-1 text-[11px] text-rose-700">{categoryError}</p>}
               </div>
 
               <div className="sm:col-span-2">
@@ -2723,7 +2803,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
                 </div>
                 <h3 className="mt-1 text-lg font-extrabold text-slate-900">{detailEq.name}</h3>
                 <p className="text-xs text-slate-500">
-                  {CATEGORY_LABEL_MAP[detailEq.category || inferCategory(detailEq.name)]} •{' '}
+                  {categoryLabelMap[detailEq.category || inferCategory(detailEq.name)] || detailEq.category} •{' '}
                   <strong className="text-red-700">{detailEq.line}</strong>
                   {detailEq.location || detailEq.zone ? ` • ${detailEq.location || detailEq.zone}` : ''}
                 </p>

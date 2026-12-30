@@ -89,7 +89,13 @@ export type EquipmentCategory =
   | 'CALDERO'
   | 'INTERCAMBIADOR'
   | 'FAJA_TRANSP'
-  | 'OTRO';
+  | 'OTRO'
+  | (string & {});
+
+export interface EquipmentCategoryItem {
+  key: string;
+  label: string;
+}
 
 export interface SparePartItem {
   id: string;
@@ -340,6 +346,7 @@ export interface PreventivePlan {
 export interface AppDatabase {
   users: User[];
   equipment: EquipmentItem[];
+  equipmentCategories?: EquipmentCategoryItem[];
   spareParts?: SparePartItem[];
   materialRequests?: MaterialRequest[];
   lines?: string[];

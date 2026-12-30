@@ -577,6 +577,7 @@ export default function App() {
         <EquipmentMasterPage
           section="equipment"
           equipment={db.equipment}
+          equipmentCategories={db.equipmentCategories || []}
           spareParts={db.spareParts || []}
           materialRequests={db.materialRequests || []}
           lines={activeLines}
@@ -586,6 +587,7 @@ export default function App() {
           predictive={db.predictive}
           currentUser={currentUser}
           onSaveEquipment={(equipment) => persist((prev) => ({ ...prev, equipment }))}
+          onSaveEquipmentCategories={(equipmentCategories) => persist((prev) => ({ ...prev, equipmentCategories }))}
           onSaveSpareParts={(spareParts) => persist((prev) => ({ ...prev, spareParts }))}
           onSaveMaterialRequests={(materialRequests) => persist((prev) => ({ ...prev, materialRequests }))}
           onSaveLines={(lines) => persist((prev) => ({ ...prev, lines }))}
@@ -597,6 +599,7 @@ export default function App() {
         <EquipmentMasterPage
           section="materials"
           equipment={db.equipment}
+          equipmentCategories={db.equipmentCategories || []}
           spareParts={db.spareParts || []}
           materialRequests={db.materialRequests || []}
           lines={activeLines}
@@ -608,6 +611,7 @@ export default function App() {
           users={db.users}
           whatsappConfig={db.whatsappConfig}
           onSaveEquipment={(equipment) => persist((prev) => ({ ...prev, equipment }))}
+          onSaveEquipmentCategories={(equipmentCategories) => persist((prev) => ({ ...prev, equipmentCategories }))}
           onSaveSpareParts={(spareParts) => persist((prev) => ({ ...prev, spareParts }))}
           onSaveMaterialRequests={(materialRequests) => persist((prev) => ({ ...prev, materialRequests }))}
           onOpenFormat={handleOpenFormat}
