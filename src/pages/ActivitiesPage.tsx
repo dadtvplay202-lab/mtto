@@ -651,7 +651,6 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
 
   const filtered = useMemo(() => {
     const list = monthScoped.filter((a) => {
-      if (!isSup && a.status === 'TERMINADO') return false;
       const q = search.toLowerCase();
       const canonicalList = (a.assignedPersonnel || []).map((p) => resolveCanonicalPerson(p, users));
       const matchesSearch =
