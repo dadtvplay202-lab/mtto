@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Save, FileSpreadsheet, FileText, Plus, Trash2, Check, Camera, Clock, Package } from 'lucide-react';
+import { ArrowLeft, Save, FileSpreadsheet, FileText, Plus, Trash2, Check, Camera, Clock, Package, Search } from 'lucide-react';
 import { ActivityPhotos, ActivityRecord, EquipmentItem, FormatMetaOverride, OfficialFormRecord, OfficialFormatCode, SparePartItem, SparePartUsage, User, WorkOrderPriority } from '../types';
 import {
   FORMAT_BY_CODE,
@@ -353,6 +353,11 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
   const [savedNotice, setSavedNotice] = useState(false);
   const [lastSavedRecord, setLastSavedRecord] = useState<OfficialFormRecord | null>(null);
   const [validationError, setValidationError] = useState('');
+  const [toolSearch, setToolSearch] = useState('');
+  const normalizedToolSearch = toolSearch.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const filteredTools = PH_R_505_TOOLS.filter((tool) =>
+    tool.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(normalizedToolSearch)
+  );
 
   const toggleParticipant = (uid: string) => {
     setAssignedUserIds((prev) =>
@@ -767,8 +772,19 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
               <label className="mb-2 block text-xs font-bold uppercase text-slate-700">
                 Herramientas e Insumos Utilizados ({(payload.herramientas || []).length} marcados)
               </label>
+              <div className="relative mb-2">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  value={toolSearch}
+                  onChange={(e) => setToolSearch(e.target.value)}
+                  placeholder="Buscar herramienta o insumo..."
+                  aria-label="Buscar herramienta o insumo"
+                  className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-3 text-xs outline-none focus:border-agromar-500 focus:ring-2 focus:ring-agromar-100"
+                />
+              </div>
               <div className="grid max-h-72 grid-cols-1 gap-1.5 overflow-y-auto rounded-xl border border-slate-200 p-2 sm:grid-cols-2 lg:grid-cols-3">
-                {PH_R_505_TOOLS.map((tool) => {
+                {filteredTools.map((tool) => {
                   const checked = (payload.herramientas || []).includes(tool);
                   return (
                     <button
@@ -786,6 +802,11 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
                     </button>
                   );
                 })}
+                {filteredTools.length === 0 && (
+                  <p className="col-span-full py-4 text-center text-xs text-slate-500">
+                    No se encontraron herramientas o insumos.
+                  </p>
+                )}
               </div>
             </div>
 
