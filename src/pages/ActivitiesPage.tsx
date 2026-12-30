@@ -1935,7 +1935,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                   <td className="border border-slate-200 px-2 py-2 text-center whitespace-nowrap">
                     {a.linked505Id && otNumbers.has(a.linked505Id) ? (
                       <button type="button" className="font-bold text-agromar-800 underline underline-offset-2"
-                        title="Abrir orden de trabajo PH-R-505"
+                        title="Ver orden de trabajo PH-R-505 y descargar PDF"
                         onClick={() => onOpenActivityFormat?.(a, 'PH-R-505')}>
                         {otNumbers.get(a.linked505Id)}
                       </button>
@@ -2179,7 +2179,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                                 }`}
                                 title={
                                   a.linked505Id
-                                    ? 'Abrir OT PH-R-505 vinculada'
+                                    ? 'Ver OT PH-R-505 guardada y descargar PDF (solo lectura para técnicos)'
                                     : 'Generar OT PH-R-505 pre-llenada para esta tarea'
                                 }
                               >
@@ -2197,7 +2197,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                                 }`}
                                 title={
                                   a.linked502Id
-                                    ? 'Abrir Limpieza Post-Mtto PH-R-502 vinculada'
+                                    ? 'Ver PH-R-502 guardado y descargar PDF (solo lectura para técnicos)'
                                     : 'Generar Limpieza Post-Mtto PH-R-502 pre-llenada para esta tarea'
                                 }
                               >

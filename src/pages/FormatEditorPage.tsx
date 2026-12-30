@@ -486,10 +486,10 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
             </button>
           )}
           <button
-            onClick={() => exportOfficialFormPdf(buildRecord(), metaOverride)}
+            onClick={() => exportOfficialFormPdf(isReadOnly && existing ? existing : buildRecord(), metaOverride)}
             className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-700"
           >
-            <FileText className="h-4 w-4" /> PDF
+            <FileText className="h-4 w-4" /> {isReadOnly ? 'Descargar PDF' : 'PDF'}
           </button>
           {!isReadOnly && (
             <button
@@ -504,7 +504,7 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
 
       {isReadOnly && (
         <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-900">
-          Registro cerrado (Solo lectura). Ya fue guardado y firmado; puedes revisarlo o descargar el PDF.
+          Formato guardado (solo lectura). Puedes revisarlo y descargar el PDF; los datos ya no se pueden editar.
         </div>
       )}
 
