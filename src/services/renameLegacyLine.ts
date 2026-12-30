@@ -8,6 +8,16 @@ const LINE_RENAMES: [RegExp, string][] = [
 ];
 const IDENTIFIER_FIELD = /(^id$|id$|^code$|code$|url$|dataurl$|password$|key$)/i;
 
+export function dedupeLineNames(lines: string[]): string[] {
+  const seen = new Set<string>();
+  return lines.filter((line) => {
+    const key = line.trim().replace(/\s+/g, ' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /** Renames saved line labels, including text inside older format payloads. */
 export function renameLegacyLine(db: AppDatabase): { db: AppDatabase; changed: boolean } {
   let changed = false;
@@ -39,5 +49,11 @@ export function renameLegacyLine(db: AppDatabase): { db: AppDatabase; changed: b
   };
 
   const next = visit(db) as AppDatabase;
+  if (next.lines) {
+    const uniqueLines = dedupeLineNames(next.lines);
+    if (uniqueLines.length !== next.lines.length) {
+      return { db: { ...next, lines: uniqueLines }, changed: true };
+    }
+  }
   return { db: next, changed };
 }

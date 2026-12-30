@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityRecord, AppDatabase, MaterialRequest, OfficialFormRecord, OfficialFormatCode, Plan519Item, SparePartItem, SparePartUsage, User } from './types';
 import { PLANT_LINES, isAdminUser } from './data/catalog';
 import { INITIAL_DB } from './data/seedData';
 import { loadDatabase, saveDatabase } from './services/api';
-import { renameLegacyLine } from './services/renameLegacyLine';
+import { dedupeLineNames, renameLegacyLine } from './services/renameLegacyLine';
 import { Layout, NavKey } from './components/Layout';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -133,9 +133,7 @@ export default function App() {
     if (!oldUpper || !newUpper || oldUpper === newUpper) return;
 
     const currentLines = db.lines && db.lines.length > 0 ? db.lines : PLANT_LINES;
-    const nextLines = Array.from(
-      new Set(currentLines.map((l) => (l.trim().toUpperCase() === oldUpper ? newUpper : l)))
-    );
+    const nextLines = dedupeLineNames(currentLines.map((l) => (l.trim().toUpperCase() === oldUpper ? newUpper : l)));
 
     const mapLine = (val?: string) =>
       val && val.trim().toUpperCase() === oldUpper ? newUpper : val;
@@ -460,7 +458,10 @@ export default function App() {
   const preventiveAlertsCount = (db.preventivePlans || []).filter(
     (p) => p.active && getPlanAlertStatus(p, todayLocalIso).status !== 'AL_DIA'
   ).length;
-  const activeLines = db.lines && db.lines.length > 0 ? db.lines : PLANT_LINES;
+  const activeLines = useMemo(
+    () => dedupeLineNames(db.lines && db.lines.length > 0 ? db.lines : PLANT_LINES),
+    [db.lines]
+  );
   const formatOverrides = db.formatOverrides || {};
 
   return (
