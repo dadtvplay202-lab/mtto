@@ -2171,9 +2171,11 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                                 type="button"
                                 onClick={() => onOpenActivityFormat(a, 'PH-R-505')}
                                 className={`rounded-md border px-1.5 py-1 text-[10px] font-extrabold transition ${
-                                  a.linked505Id
-                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                                    : 'border-slate-200 bg-white text-slate-600 hover:border-agromar-400 hover:bg-agromar-50 hover:text-agromar-800'
+                                  a.status === 'TERMINADO'
+                                    ? a.linked505Id
+                                      ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
+                                      : 'border-amber-400 bg-amber-100 text-amber-900 ring-1 ring-amber-300 hover:bg-amber-200'
+                                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
                                 }`}
                                 title={
                                   a.linked505Id
@@ -2187,9 +2189,11 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                                 type="button"
                                 onClick={() => onOpenActivityFormat(a, 'PH-R-502')}
                                 className={`rounded-md border px-1.5 py-1 text-[10px] font-extrabold transition ${
-                                  a.linked502Id
-                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                                    : 'border-slate-200 bg-white text-slate-600 hover:border-agromar-400 hover:bg-agromar-50 hover:text-agromar-800'
+                                  a.status === 'TERMINADO'
+                                    ? a.linked502Id
+                                      ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
+                                      : 'border-amber-400 bg-amber-100 text-amber-900 ring-1 ring-amber-300 hover:bg-amber-200'
+                                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
                                 }`}
                                 title={
                                   a.linked502Id
