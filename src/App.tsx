@@ -163,6 +163,7 @@ export default function App() {
   };
 
   const handleOpenFormatFromActivity = (activity: ActivityRecord, code: 'PH-R-505' | 'PH-R-502') => {
+    if (activity.status !== 'TERMINADO') return;
     const existingId = code === 'PH-R-505' ? activity.linked505Id : activity.linked502Id;
     if (existingId && db.forms.some((f) => f.id === existingId)) {
       setEditorTarget({ code, recordId: existingId, sourceActivity: activity });

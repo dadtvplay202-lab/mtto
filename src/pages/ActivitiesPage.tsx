@@ -1934,8 +1934,9 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                   <td className="border border-slate-200 px-2 py-2 text-center font-bold text-slate-500">{idx + 1}</td>
                   <td className="border border-slate-200 px-2 py-2 text-center whitespace-nowrap">
                     {a.linked505Id && otNumbers.has(a.linked505Id) ? (
-                      <button type="button" className="font-bold text-agromar-800 underline underline-offset-2"
-                        title="Ver orden de trabajo PH-R-505 y descargar PDF"
+                      <button type="button" disabled={a.status !== 'TERMINADO'}
+                        className={`font-bold ${a.status === 'TERMINADO' ? 'text-agromar-800 underline underline-offset-2' : 'cursor-not-allowed text-slate-400'}`}
+                        title={a.status === 'TERMINADO' ? 'Ver orden de trabajo PH-R-505 y descargar PDF' : 'Disponible cuando la tarea esté TERMINADO'}
                         onClick={() => onOpenActivityFormat?.(a, 'PH-R-505')}>
                         {otNumbers.get(a.linked505Id)}
                       </button>
@@ -2169,16 +2170,19 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                             <>
                               <button
                                 type="button"
+                                disabled={a.status !== 'TERMINADO'}
                                 onClick={() => onOpenActivityFormat(a, 'PH-R-505')}
                                 className={`rounded-md border px-1.5 py-1 text-[10px] font-extrabold transition ${
                                   a.status === 'TERMINADO'
                                     ? a.linked505Id
                                       ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
                                       : 'border-amber-400 bg-amber-100 text-amber-900 ring-1 ring-amber-300 hover:bg-amber-200'
-                                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                                    : 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 opacity-60'
                                 }`}
                                 title={
-                                  a.linked505Id
+                                  a.status !== 'TERMINADO'
+                                    ? 'Disponible cuando la tarea esté TERMINADO'
+                                    : a.linked505Id
                                     ? 'Ver OT PH-R-505 guardada y descargar PDF (solo lectura para técnicos)'
                                     : 'Generar OT PH-R-505 pre-llenada para esta tarea'
                                 }
@@ -2187,16 +2191,19 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                               </button>
                               <button
                                 type="button"
+                                disabled={a.status !== 'TERMINADO'}
                                 onClick={() => onOpenActivityFormat(a, 'PH-R-502')}
                                 className={`rounded-md border px-1.5 py-1 text-[10px] font-extrabold transition ${
                                   a.status === 'TERMINADO'
                                     ? a.linked502Id
                                       ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
                                       : 'border-amber-400 bg-amber-100 text-amber-900 ring-1 ring-amber-300 hover:bg-amber-200'
-                                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                                    : 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 opacity-60'
                                 }`}
                                 title={
-                                  a.linked502Id
+                                  a.status !== 'TERMINADO'
+                                    ? 'Disponible cuando la tarea esté TERMINADO'
+                                    : a.linked502Id
                                     ? 'Ver PH-R-502 guardado y descargar PDF (solo lectura para técnicos)'
                                     : 'Generar Limpieza Post-Mtto PH-R-502 pre-llenada para esta tarea'
                                 }
