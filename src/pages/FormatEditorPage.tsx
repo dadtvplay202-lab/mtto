@@ -229,6 +229,24 @@ function buildDefaultPayload(code: OfficialFormatCode, user: User): Record<strin
   }
 }
 
+function calculateManHours(
+  startDate: string,
+  startTime: string,
+  endDate: string,
+  endTime: string,
+  participants: number
+): { durationHours: number; manHours: number } | null {
+  if (!startDate || !startTime || !endDate || !endTime || participants < 1) return null;
+  const start = Date.parse(`${startDate}T${startTime}`);
+  const end = Date.parse(`${endDate}T${endTime}`);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+  const minutes = (end - start) / 60000;
+  return {
+    durationHours: Math.round((minutes / 60) * 100) / 100,
+    manHours: Math.round((minutes * participants / 60) * 100) / 100,
+  };
+}
+
 export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
   code,
   existing,
@@ -358,6 +376,15 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
   const filteredTools = PH_R_505_TOOLS.filter((tool) =>
     tool.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(normalizedToolSearch)
   );
+  const calculatedManHours = code === 'PH-R-505' && !isReadOnly
+    ? calculateManHours(
+        payload.fechaInicio,
+        payload.horaInicio,
+        payload.fechaFin,
+        payload.horaFin,
+        assignedUserIds.length
+      )
+    : null;
 
   const toggleParticipant = (uid: string) => {
     setAssignedUserIds((prev) =>
@@ -396,7 +423,7 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
       assignedUserNames: names,
       createdAt: existing?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      payload,
+      payload: calculatedManHours ? { ...payload, horasHombre: calculatedManHours.manHours } : payload,
       signatures,
     };
   };
@@ -731,9 +758,10 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
                 </label>
                 <input
                   type="number"
-                  step="0.5"
+                  step="0.01"
                   min="0"
-                  value={payload.horasHombre ?? ''}
+                  value={calculatedManHours?.manHours ?? payload.horasHombre ?? ''}
+                  readOnly={calculatedManHours !== null}
                   onChange={(e) =>
                     setPayload({
                       ...payload,
@@ -743,6 +771,11 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
                   placeholder="Ej: 3.5"
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold"
                 />
+                {calculatedManHours && (
+                  <p className="mt-1 text-[10px] font-semibold text-emerald-700">
+                    {assignedUserIds.length} técnico(s) × {calculatedManHours.durationHours} h = {calculatedManHours.manHours} H-H
+                  </p>
+                )}
               </div>
             </div>
 
