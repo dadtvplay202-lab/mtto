@@ -439,6 +439,11 @@ export default function App() {
     }));
   };
 
+  const activeLines = useMemo(
+    () => dedupeLineNames(db.lines && db.lines.length > 0 ? db.lines : PLANT_LINES),
+    [db.lines]
+  );
+
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm font-bold text-agromar-800">
@@ -458,10 +463,6 @@ export default function App() {
   const preventiveAlertsCount = (db.preventivePlans || []).filter(
     (p) => p.active && getPlanAlertStatus(p, todayLocalIso).status !== 'AL_DIA'
   ).length;
-  const activeLines = useMemo(
-    () => dedupeLineNames(db.lines && db.lines.length > 0 ? db.lines : PLANT_LINES),
-    [db.lines]
-  );
   const formatOverrides = db.formatOverrides || {};
 
   return (
