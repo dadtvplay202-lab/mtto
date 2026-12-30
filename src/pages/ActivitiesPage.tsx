@@ -33,6 +33,7 @@ import { UnitOfMeasureInput } from '../components/UnitOfMeasureInput';
 
 interface ActivitiesPageProps {
   activities: ActivityRecord[];
+  forms: { id: string; code: string; correlative: string }[];
   users: User[];
   lines: string[];
   equipment?: EquipmentItem[];
@@ -322,6 +323,7 @@ function downloadPhotoFile(dataUrl: string, filename: string) {
 
 export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
   activities,
+  forms,
   users,
   lines,
   equipment = [],
@@ -333,6 +335,9 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
   onOpenActivityFormat,
   onCreateMaterialRequest,
 }) => {
+  const otNumbers = useMemo(() => new Map(
+    forms.filter(f => f.code === 'PH-R-505').map(f => [f.id, f.correlative])
+  ), [forms]);
   const [selectedMonth, setSelectedMonth] = useState<string>(getCurrentMonthYM);
   const [selectedWeek, setSelectedWeek] = useState<string>(getCurrentWeekLabel);
   const [search, setSearch] = useState('');
@@ -651,6 +656,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
       const canonicalList = (a.assignedPersonnel || []).map((p) => resolveCanonicalPerson(p, users));
       const matchesSearch =
         !q ||
+        (otNumbers.get(a.linked505Id || '') || '').toLowerCase().includes(q) ||
         (a.activity || '').toLowerCase().includes(q) ||
         (a.line || '').toLowerCase().includes(q) ||
         (a.assignedPersonnel || []).join(' ').toLowerCase().includes(q) ||
@@ -685,6 +691,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
   }, [
     isSup,
     monthScoped,
+    otNumbers,
     search,
     statusFilter,
     effectiveLineFilter,
@@ -1839,7 +1846,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar actividad, línea, técnico..."
+                placeholder="Buscar OT, actividad, línea, técnico..."
                 className="w-full rounded-xl border border-white/30 bg-white py-1.5 pl-9 pr-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-white/60"
               />
             </div>
@@ -1863,6 +1870,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
             <thead className="bg-[#305496] text-[11px] uppercase text-white">
               <tr>
                 <th className="border border-slate-300 px-2 py-2.5 text-center">N°</th>
+                <th className="border border-slate-300 px-2 py-2.5 text-center whitespace-nowrap">N° OT</th>
                 <th className="min-w-[210px] border border-slate-300 px-2.5 py-2.5">ACTIVIDAD A REALIZAR</th>
                 <th className="min-w-[106px] border border-slate-300 px-1.5 py-2 text-center">
                   <button
@@ -1925,6 +1933,17 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
               {filtered.map((a, idx) => (
                 <tr key={a.id} className="hover:bg-slate-50">
                   <td className="border border-slate-200 px-2 py-2 text-center font-bold text-slate-500">{idx + 1}</td>
+                  <td className="border border-slate-200 px-2 py-2 text-center whitespace-nowrap">
+                    {a.linked505Id && otNumbers.has(a.linked505Id) ? (
+                      <button type="button" className="font-bold text-agromar-800 underline underline-offset-2"
+                        title="Abrir orden de trabajo PH-R-505"
+                        onClick={() => onOpenActivityFormat?.(a, 'PH-R-505')}>
+                        {otNumbers.get(a.linked505Id)}
+                      </button>
+                    ) : (
+                      <span className="text-slate-500">{a.linked505Id ? 'No encontrada' : 'Sin generar'}</span>
+                    )}
+                  </td>
                   <td className="border border-slate-200 px-3 py-2 font-medium text-slate-900">
                     <div>{a.activity}</div>
                     {(a.priority || a.equipmentName) && (
@@ -2209,7 +2228,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
               ))}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={11} className="py-10 text-center text-xs text-slate-400">
+                  <td colSpan={12} className="py-10 text-center text-xs text-slate-400">
                     No hay actividades en este filtro. Usa <strong>+ Nueva Actividad</strong> o <strong>Importar Excel</strong> para cargar tu archivo de Diciembre/Noviembre.
                   </td>
                 </tr>

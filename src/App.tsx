@@ -73,6 +73,14 @@ export default function App() {
     sourceActivity?: ActivityRecord;
   } | null>(null);
 
+  const applyOtNumbers = (numbers: Record<string, string>) => {
+    const current = dbRef.current;
+    const forms = current.forms.map(f => f.code === 'PH-R-505' && numbers[f.id]
+      ? { ...f, correlative: numbers[f.id] } : f);
+    dbRef.current = { ...current, forms };
+    setDb(dbRef.current);
+  };
+
   useEffect(() => {
     loadDatabase().then(async ({ db: loaded, source }) => {
       const { db: renamed, changed: lineChanged } = renameLegacyLine(loaded);
@@ -80,7 +88,7 @@ export default function App() {
       dbRef.current = rolled;
       setDb(rolled);
       if (lineChanged || rolloverChanged) {
-        const savedSrc = await saveDatabase(rolled);
+        const savedSrc = await saveDatabase(rolled, applyOtNumbers);
         setSyncSource(savedSrc);
       } else {
         setSyncSource(source);
@@ -99,7 +107,7 @@ export default function App() {
     dbRef.current = next;
     setDb(next);
     saveChainRef.current = saveChainRef.current.then(async () => {
-      const src = await saveDatabase(next);
+      const src = await saveDatabase(next, applyOtNumbers);
       setSyncSource(src);
     });
     await saveChainRef.current;
@@ -491,7 +499,13 @@ export default function App() {
           equipmentList={db.equipment}
           sparePartsCatalog={db.spareParts || []}
           metaOverride={formatOverrides[editorTarget.code]}
-          existingCount={db.forms.filter((f) => f.code === editorTarget.code).length}
+          existingCount={editorTarget.code === 'PH-R-505'
+            ? db.forms.reduce((max, f) => {
+                const prefix = 'PH-R-505-' + new Date().getFullYear() + '-';
+                return f.code === 'PH-R-505' && f.correlative?.startsWith(prefix)
+                  ? Math.max(max, Number(f.correlative.slice(prefix.length)) || 0) : max;
+              }, 0)
+            : db.forms.filter((f) => f.code === editorTarget.code).length}
           onSave={handleSaveForm}
           onSaveUserSignature={handleSaveUserSignature}
           onBack={() => setEditorTarget(null)}
@@ -505,6 +519,7 @@ export default function App() {
         />
       ) : activeNav === 'activities' ? (
         <ActivitiesPage
+          forms={db.forms}
           activities={db.activities}
           users={db.users}
           lines={activeLines}

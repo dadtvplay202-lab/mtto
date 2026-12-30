@@ -111,7 +111,9 @@ export const Layout: React.FC<LayoutProps> = ({
       <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex">
         <div className="flex flex-col items-center border-b border-slate-100 px-4 py-3.5">
           <img src="/agromar-logo.png" alt="Agromar Industrial" className="h-11 object-contain" />
-          <p className="mt-1 text-[11px] font-bold tracking-wide text-slate-500">Mantenimiento • Planta Huacho</p>
+          <p className="mt-1 text-center text-[11px] font-bold tracking-wide text-slate-500">
+            Sistema Integral de Gestión de Mantenimiento Industrial - Planta Huacho
+          </p>
         </div>
 
         <nav className="flex-1 space-y-1 overflow-y-auto p-3">

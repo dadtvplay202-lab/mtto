@@ -459,7 +459,9 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
               <span className="rounded bg-agromar-700 px-2 py-0.5 text-xs font-extrabold text-white">
                 {meta.code}
               </span>
-              <span className="text-xs font-bold text-slate-500">{correlative}</span>
+              <span className="text-xs font-bold text-slate-500">
+                {correlative}{code === 'PH-R-505' && !existing ? ' (provisional)' : ''}
+              </span>
               <StatusBadge status={computeStatus(signatures)} />
             </div>
             <h2 className="mt-1 text-base font-extrabold text-slate-900">{meta.name}</h2>

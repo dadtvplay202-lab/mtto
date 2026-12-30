@@ -23,7 +23,7 @@ export async function loadDatabase(): Promise<{ db: AppDatabase; source: 'api' |
   return { db: getLocalOrSeed(), source: 'local' };
 }
 
-export async function saveDatabase(db: AppDatabase): Promise<'api' | 'local'> {
+export async function saveDatabase(db: AppDatabase, onNumbers?: (numbers: Record<string, string>) => void): Promise<'api' | 'local'> {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
   try {
     const res = await fetch('/api/state', {
@@ -31,7 +31,17 @@ export async function saveDatabase(db: AppDatabase): Promise<'api' | 'local'> {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(db),
     });
-    if (res.ok) return 'api';
+    if (res.ok) {
+      const result = await res.json();
+      if (result.otNumbers) {
+        const numbers = result.otNumbers;
+        const forms = db.forms.map(f => f.code === 'PH-R-505' && numbers[f.id]
+          ? { ...f, correlative: numbers[f.id] } : f);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...db, forms }));
+        onNumbers?.(numbers);
+      }
+      return 'api';
+    }
   } catch {
     // Offline / local mode
   }

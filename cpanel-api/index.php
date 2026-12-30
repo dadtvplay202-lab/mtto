@@ -41,7 +41,9 @@ try {
             exit;
         }
 
-        // Guardar estado completo sincronizado
+        // El upsert bloquea la fila de estado hasta confirmar los formatos.
+        $pdo->beginTransaction();
+        $otNumbers = [];
         $stmt = $pdo->prepare("
             INSERT INTO app_state (id, payload_json, updated_at)
             VALUES (1, :json, NOW())
@@ -51,6 +53,40 @@ try {
 
         // Sincronizar también en tablas relacionales para reportes SQL / auditoría
         if (!empty($decoded['forms']) && is_array($decoded['forms'])) {
+            // official_forms conserva también las OT retiradas del estado.
+            $history = $pdo->query("SELECT id, correlative FROM official_forms WHERE code = 'PH-R-505'");
+            $known = [];
+            $last = [];
+            foreach ($history as $row) {
+                $number = $row['correlative'];
+                $known[$row['id']] = $number;
+                if (preg_match('/^PH-R-505-(\d{4})-(\d+)$/', $number, $m)) {
+                    $last[$m[1]] = max($last[$m[1]] ?? 0, (int)$m[2]);
+                }
+            }
+            foreach ($decoded['forms'] as $i => $form) {
+                if (($form['code'] ?? '') !== 'PH-R-505' || empty($form['id'])) continue;
+                $id = $form['id'];
+                $requested = $form['correlative'] ?? '';
+                if (!isset($known[$id])) {
+                    $valid = preg_match('/^PH-R-505-(\d{4})-(\d+)$/', $requested, $m);
+                    $year = $valid ? $m[1] : date('Y');
+                    $last[$year] = max(($last[$year] ?? 0) + 1, $valid ? (int)$m[2] : 1);
+                    $known[$id] = sprintf('PH-R-505-%s-%04d', $year, $last[$year]);
+                }
+                if ($requested !== $known[$id]) {
+                    $otNumbers[$id] = $known[$id];
+                    $decoded['forms'][$i]['correlative'] = $known[$id];
+                }
+            }
+            if ($otNumbers) {
+                // Conservar objetos vacíos y listas del JSON original.
+                $state = json_decode($raw);
+                foreach ($state->forms as $form) {
+                    if (isset($otNumbers[$form->id])) $form->correlative = $otNumbers[$form->id];
+                }
+                $stmt->execute([':json' => json_encode($state, JSON_THROW_ON_ERROR)]);
+            }
             $insForm = $pdo->prepare("
                 INSERT INTO official_forms (id, code, correlative, form_date, line_name, equipment_name, title, status, created_by_name, payload_json, signatures_json, updated_at)
                 VALUES (:id, :code, :corr, :fdate, :line, :eq, :title, :status, :creator, :payload, :sigs, NOW())
@@ -81,13 +117,15 @@ try {
             }
         }
 
-        echo json_encode(['ok' => true, 'savedAt' => date('c')]);
+        $pdo->commit();
+        echo json_encode(['ok' => true, 'savedAt' => date('c'), 'otNumbers' => $otNumbers ?: null]);
         exit;
     }
 
     http_response_code(404);
     echo json_encode(['ok' => false, 'error' => 'Ruta no encontrada: ' . $route]);
 } catch (Throwable $e) {
+    if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
     http_response_code(500);
     echo json_encode(['ok' => false, 'error' => $e->getMessage()]);
 }
