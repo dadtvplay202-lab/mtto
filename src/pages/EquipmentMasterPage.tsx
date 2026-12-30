@@ -45,6 +45,7 @@ import { isSupervisorUser } from '../data/catalog';
 import { parseSparesWorksheet } from '../services/parseSparesExcel';
 import { SparePartPicker } from '../components/SparePartPicker';
 import { UnitOfMeasureInput } from '../components/UnitOfMeasureInput';
+import { SearchableSelect } from '../components/SearchableSelect';
 
 interface EquipmentMasterPageProps {
   section?: 'equipment' | 'materials';
@@ -82,6 +83,12 @@ export const EQUIPMENT_CATEGORIES: { key: EquipmentCategory; label: string }[] =
   { key: 'FAJA_TRANSP', label: 'Faja / Elevador / Transportador' },
   { key: 'OTRO', label: 'Otro Equipo' },
 ];
+
+const EQUIPMENT_CATEGORY_OPTIONS = EQUIPMENT_CATEGORIES.map((category) => ({
+  value: category.key,
+  label: category.label,
+  searchText: category.key,
+}));
 
 const CATEGORY_LABEL_MAP: Record<string, string> = Object.fromEntries(
   EQUIPMENT_CATEGORIES.map((c) => [c.key, c.label])
@@ -247,6 +254,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
     nisiraCode: '',
     name: '',
     category: 'BOMBA' as EquipmentCategory,
+    subcategory: '',
     line: lines[0] || 'PLANTA',
     zone: '',
     location: '',
@@ -269,6 +277,13 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
     photoDataUrl: '',
   };
   const [eqForm, setEqForm] = useState(emptyEqForm);
+  const equipmentLineOptions = useMemo(
+    () => [
+      ...(eqForm.line && !lines.includes(eqForm.line) ? [{ value: eqForm.line, label: eqForm.line }] : []),
+      ...lines.map((line) => ({ value: line, label: line })),
+    ],
+    [lines, eqForm.line]
+  );
 
   // Spare parts filters & form
   const [spSearch, setSpSearch] = useState('');
@@ -327,6 +342,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
         norm(eq.code).includes(q) ||
         norm(eq.nisiraCode).includes(q) ||
         norm(eq.name).includes(q) ||
+        norm(eq.subcategory).includes(q) ||
         norm(eq.brand).includes(q) ||
         norm(eq.model).includes(q) ||
         norm(eq.serialNumber).includes(q) ||
@@ -397,6 +413,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
       nisiraCode: eq.nisiraCode || '',
       name: eq.name || '',
       category: eq.category || inferCategory(eq.name),
+      subcategory: eq.subcategory || '',
       line: eq.line || lines[0] || 'PLANTA',
       zone: eq.zone || '',
       location: eq.location || '',
@@ -429,6 +446,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
       nisiraCode: eqForm.nisiraCode.trim().toUpperCase() || undefined,
       name: eqForm.name.trim().toUpperCase(),
       category: eqForm.category,
+      subcategory: eqForm.subcategory.trim().toUpperCase() || undefined,
       line: eqForm.line,
       zone: eqForm.zone.trim().toUpperCase() || eqForm.line,
       location: eqForm.location.trim() || undefined,
@@ -535,6 +553,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
       'AMPERAJE',
       'CRITICIDAD',
       'FICHA_TECNICA',
+      'SUBCATEGORIA',
     ]);
     ws.addRow([
       'EVAP-TASTE-01',
@@ -551,6 +570,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
       '96A',
       'ALTA',
       '4 efectos, limpieza CIP cada 24h',
+      '',
     ]);
     ws.getRow(1).font = { bold: true };
     ws.columns.forEach((c) => { c.width = 20; });
@@ -562,7 +582,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
     const ws = wb.addWorksheet('Maestro_Equipos');
     ws.addRow([
       'CODIGO', 'COD_NISIRA', 'EQUIPO', 'CATEGORIA', 'LINEA', 'UBICACION',
-      'MARCA', 'MODELO', 'SERIE', 'POTENCIA', 'VOLTAJE', 'AMPERAJE', 'RPM', 'AÑO', 'CRITICIDAD', 'FICHA_TECNICA',
+      'MARCA', 'MODELO', 'SERIE', 'POTENCIA', 'VOLTAJE', 'AMPERAJE', 'RPM', 'AÑO', 'CRITICIDAD', 'FICHA_TECNICA', 'SUBCATEGORIA',
     ]);
     equipment.forEach((eq) => {
       ws.addRow([
@@ -582,6 +602,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
         eq.year || '',
         eq.criticality,
         eq.techSheetNotes || '',
+        eq.subcategory || '',
       ]);
     });
     ws.getRow(1).font = { bold: true };
@@ -778,6 +799,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
       const cNisira = colIdx(['nisira', 'activo', 'consumidor', 'idconsumidor']);
       const cName = colIdx(['equipo', 'descrip', 'nombre', 'maquina']);
       const cCat = colIdx(['categ', 'tipo', 'clase', 'familia']);
+      const cSubcategory = colIdx(['subcateg']);
       const cLine = colIdx(['linea', 'area', 'planta', 'seccion']);
       const cLoc = colIdx(['ubicac', 'zona', 'lugar']);
       const cBrand = colIdx(['marca', 'fabricante']);
@@ -825,6 +847,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
           nisiraCode: rawNisira || undefined,
           name,
           category: cat,
+          subcategory: (cSubcategory > 0 ? cellStr(row.getCell(cSubcategory).value) : '').toUpperCase() || undefined,
           line,
           zone: loc.toUpperCase() || line,
           location: loc || undefined,
@@ -839,7 +862,11 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
         };
 
         if (existingIdx >= 0) {
-          nextList[existingIdx] = { ...nextList[existingIdx], ...parsed };
+          nextList[existingIdx] = {
+            ...nextList[existingIdx],
+            ...parsed,
+            subcategory: parsed.subcategory ?? nextList[existingIdx].subcategory,
+          };
           updated++;
         } else {
           nextList.push({ id: `eq-imp-${Date.now()}-${r}`, active: true, ...parsed });
@@ -1467,6 +1494,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
                             <span className="mt-0.5 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
                               {CATEGORY_LABEL_MAP[catKey] || catKey}
                             </span>
+                            {eq.subcategory && <div className="text-[10px] text-slate-500">{eq.subcategory}</div>}
                           </td>
                           <td className="px-3 py-2.5">
                             <div className="font-extrabold text-red-700">{eq.line}</div>
@@ -2255,15 +2283,14 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-bold text-slate-600">CATEGORÍA</label>
-                <select
+                <SearchableSelect
+                  options={EQUIPMENT_CATEGORY_OPTIONS}
                   value={eqForm.category}
-                  onChange={(e) => setEqForm({ ...eqForm, category: e.target.value as EquipmentCategory })}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
-                >
-                  {EQUIPMENT_CATEGORIES.map((c) => (
-                    <option key={c.key} value={c.key}>{c.label}</option>
-                  ))}
-                </select>
+                  onChange={(category) => setEqForm((previous) => ({ ...previous, category: category as EquipmentCategory }))}
+                  placeholder="Elegir categoría"
+                  searchPlaceholder="Buscar categoría..."
+                  ariaLabel="Categoría del equipo"
+                />
               </div>
 
               <div className="sm:col-span-2">
@@ -2279,8 +2306,8 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
               <div>
                 <label className="mb-1 block text-[11px] font-bold text-slate-600">SUBCATEGORÍA</label>
                 <input
-                  value={spForm.subcategory}
-                  onChange={(e) => setSpForm({ ...spForm, subcategory: e.target.value })}
+                  value={eqForm.subcategory}
+                  onChange={(e) => setEqForm({ ...eqForm, subcategory: e.target.value })}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs uppercase"
                 />
               </div>
@@ -2299,15 +2326,14 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
 
               <div>
                 <label className="mb-1 block text-[11px] font-bold text-slate-600">LÍNEA / ÁREA</label>
-                <select
+                <SearchableSelect
+                  options={equipmentLineOptions}
                   value={eqForm.line}
-                  onChange={(e) => setEqForm({ ...eqForm, line: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
-                >
-                  {lines.map((l) => (
-                    <option key={l} value={l}>{l}</option>
-                  ))}
-                </select>
+                  onChange={(line) => setEqForm((previous) => ({ ...previous, line }))}
+                  placeholder="Elegir línea / área"
+                  searchPlaceholder="Buscar línea o área..."
+                  ariaLabel="Línea o área del equipo"
+                />
               </div>
               <div className="sm:col-span-2">
                 <label className="mb-1 block text-[11px] font-bold text-slate-600">UBICACIÓN / ZONA EXACTA</label>

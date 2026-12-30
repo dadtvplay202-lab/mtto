@@ -261,6 +261,7 @@ export interface EquipmentItem {
   nisiraCode?: string;
   name: string;
   category?: EquipmentCategory;
+  subcategory?: string;
   line: string;
   zone: string;
   location?: string;
