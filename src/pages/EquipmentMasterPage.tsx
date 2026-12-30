@@ -2294,7 +2294,6 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
       {showEqForm && (
         <div
           className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/60 p-3 pt-6 backdrop-blur-xs"
-          onClick={() => setShowEqForm(false)}
         >
           <div
             className="w-full max-w-3xl rounded-2xl bg-white p-5 shadow-2xl"
