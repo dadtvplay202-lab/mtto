@@ -1,3 +1,4 @@
+import { FilterSelect } from '../components/FilterSelect';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
@@ -1440,7 +1441,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
       {/* Month & Week Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
         <div className="flex flex-wrap items-center gap-2">
-          <select
+          <FilterSelect
             value={selectedMonth}
             onChange={(e) => setSelectedMonth(e.target.value)}
             className="rounded-xl border border-slate-300 bg-[#92D050]/30 px-3 py-1.5 text-xs font-extrabold text-slate-900"
@@ -1451,7 +1452,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                 {formatMonthLabel(ym)}
               </option>
             ))}
-          </select>
+          </FilterSelect>
           <div className="flex flex-wrap gap-1">
             {WEEKS.map((w) => (
               <button
@@ -1510,7 +1511,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
 
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-600">SEMANA</label>
-              <select
+              <FilterSelect
                 value={form.week}
                 onChange={(e) => setForm({ ...form, week: e.target.value })}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
@@ -1518,12 +1519,12 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                 {WEEKS.filter((w) => w !== 'TODAS' && w !== 'HOY' && w !== 'SIN FECHA').map((w) => (
                   <option key={w} value={w}>{w}</option>
                 ))}
-              </select>
+              </FilterSelect>
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-600">LÍNEA</label>
-              <select
+              <FilterSelect
                 value={form.line}
                 onChange={(e) => setForm({ ...form, line: e.target.value })}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
@@ -1531,7 +1532,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                 {lines.map((l) => (
                   <option key={l} value={l}>{l}</option>
                 ))}
-              </select>
+              </FilterSelect>
             </div>
 
             <div>
@@ -1556,7 +1557,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
 
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-600">PRIORIDAD</label>
-              <select
+              <FilterSelect
                 value={form.priority}
                 onChange={(e) => setForm({ ...form, priority: e.target.value as WorkOrderPriority })}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
@@ -1565,7 +1566,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                 <option value="MEDIA">🔵 MEDIA</option>
                 <option value="ALTA">🟠 ALTA</option>
                 <option value="CRITICA">🔴 CRÍTICA</option>
-              </select>
+              </FilterSelect>
             </div>
 
             <div>
@@ -1600,7 +1601,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
 
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-600">ESTADO COMPRA/SERVICIO</label>
-              <select
+              <FilterSelect
                 value={form.purchaseStatus}
                 onChange={(e) => setForm({ ...form, purchaseStatus: e.target.value as any })}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
@@ -1610,12 +1611,12 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                 <option value="EN COTIZACION">EN COTIZACIÓN</option>
                 <option value="COMPRADO">COMPRADO</option>
                 <option value="EJECUTADO">EJECUTADO</option>
-              </select>
+              </FilterSelect>
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-600">ESTADO DE TAREA</label>
-              <select
+              <FilterSelect
                 value={form.status}
                 onChange={(e) => setForm({ ...form, status: e.target.value as ActivityStatus })}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
@@ -1625,12 +1626,12 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                 <option value="PENDIENTE">PENDIENTE</option>
                 <option value="TERMINADO">TERMINADO</option>
                 <option value="EMERGENCIA">EMERGENCIA</option>
-              </select>
+              </FilterSelect>
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-600">TIPO</label>
-              <select
+              <FilterSelect
                 value={form.maintenanceType}
                 onChange={(e) => setForm({ ...form, maintenanceType: e.target.value as MaintenanceType })}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
@@ -1639,7 +1640,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                 <option value="CORRECTIVO">CORRECTIVO</option>
                 <option value="EMERGENCIA">EMERGENCIA</option>
                 <option value="PREDICTIVO">PREDICTIVO</option>
-              </select>
+              </FilterSelect>
             </div>
 
             <div className="sm:col-span-2 lg:col-span-4 space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
@@ -1850,7 +1851,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                 className="w-full rounded-xl border border-white/30 bg-white py-1.5 pl-9 pr-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-white/60"
               />
             </div>
-            <select
+            <FilterSelect
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="rounded-xl border border-white/30 bg-white px-3 py-1.5 text-xs font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-white/60"
@@ -1861,7 +1862,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
               <option value="PENDIENTE">PENDIENTE</option>
               <option value="EMERGENCIA">EMERGENCIA</option>
               <option value="PROGRAMADO">PROGRAMADO</option>
-            </select>
+            </FilterSelect>
           </div>
           <div className="hidden md:block" />
         </div>
@@ -1881,7 +1882,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                   >
                     FECHA INICIO {dateSortDir === 'asc' ? '↑' : '↓'}
                   </button>
-                  <select
+                  <FilterSelect
                     value={effectiveDateFilter}
                     onChange={(e) => setDateFilter(e.target.value)}
                     className="mt-1 w-full rounded bg-white/95 px-1 py-0.5 text-[10px] font-bold text-slate-900"
@@ -1891,11 +1892,11 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                       <option key={d} value={d}>{d}</option>
                     ))}
                     <option value="NONE">Sin fecha (-)</option>
-                  </select>
+                  </FilterSelect>
                 </th>
                 <th className="border border-slate-300 px-2 py-2 text-center">
                   <div>LÍNEA</div>
-                  <select
+                  <FilterSelect
                     value={effectiveLineFilter}
                     onChange={(e) => setLineFilter(e.target.value)}
                     className="mt-1 w-full rounded bg-white/95 px-1 py-0.5 text-[10px] font-bold text-slate-900"
@@ -1904,13 +1905,13 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                     {availableLines.map((l) => (
                       <option key={l} value={l}>{l}</option>
                     ))}
-                  </select>
+                  </FilterSelect>
                 </th>
                 <th className="border border-slate-300 px-2.5 py-2.5 text-center">FECHA FIN</th>
                 <th className="border border-slate-300 px-2 py-2">
                   <div>PERSONAL ASIGNADO</div>
                   {isSup && (
-                    <select
+                    <FilterSelect
                       value={effectivePersonFilter}
                       onChange={(e) => setPersonFilter(e.target.value)}
                       className="mt-1 w-full rounded bg-white/95 px-1 py-0.5 text-[10px] font-bold text-slate-900"
@@ -1919,7 +1920,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                       {availablePersons.map((p) => (
                         <option key={p} value={p}>{p}</option>
                       ))}
-                    </select>
+                    </FilterSelect>
                   )}
                 </th>
                 <th className="border border-slate-300 px-2.5 py-2.5">OBSERVACIÓN</th>
@@ -2108,7 +2109,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                         TERMINADO
                       </div>
                     ) : (
-                      <select
+                      <FilterSelect
                         value={a.status}
                         onChange={(e) => updateStatus(a.id, e.target.value as ActivityStatus)}
                         className={`w-full cursor-pointer rounded border-0 bg-transparent px-1 py-1 text-center text-[11px] font-extrabold focus:outline-none ${
@@ -2120,7 +2121,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                         <option value="PENDIENTE">PENDIENTE</option>
                         <option value="EMERGENCIA">EMERGENCIA</option>
                         <option value="PROGRAMADO">PROGRAMADO</option>
-                      </select>
+                      </FilterSelect>
                     )}
                   </td>
                   <td className="whitespace-nowrap border border-slate-200 px-1.5 py-2 text-center">
@@ -2958,7 +2959,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
 
                     <div>
                       <label className="mb-1 block text-[11px] font-bold text-slate-600">Proveedor WhatsApp API</label>
-                      <select
+                      <FilterSelect
                         value={waCfgDraft.provider}
                         onChange={(e) =>
                           setWaCfgDraft({ ...waCfgDraft, provider: e.target.value as WhatsAppNotifyConfig['provider'] })
@@ -2970,7 +2971,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                         <option value="meta_cloud">Meta WhatsApp Cloud API (Oficial)</option>
                         <option value="callmebot">CallMeBot (Gratis — 1 key por celular)</option>
                         <option value="manual">Solo envío manual (1 clic)</option>
-                      </select>
+                      </FilterSelect>
                     </div>
 
                     <div>

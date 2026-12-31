@@ -1,3 +1,4 @@
+import { FilterSelect } from '../components/FilterSelect';
 import React, { useState } from 'react';
 import { Plus, Trash2, Users, Cpu, Eye, EyeOff, Pencil, Check, X, Layers, FileText, ClipboardCheck, RotateCcw, Phone } from 'lucide-react';
 import { EquipmentItem, FormatMetaOverride, OfficialFormatCode, User, UserRole } from '../types';
@@ -326,7 +327,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
               onChange={(e) => setNewUser({ ...newUser, phone: e.target.value.replace(/[^\d+\s-]/g, '') })}
               className="rounded-xl border px-3 py-2 text-xs font-mono"
             />
-            <select
+            <FilterSelect
               value={newUser.role}
               onChange={(e) => setNewUser({ ...newUser, role: e.target.value as UserRole })}
               className="rounded-xl border px-3 py-2 text-xs font-bold"
@@ -334,7 +335,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
               {(Object.keys(ROLE_LABELS) as UserRole[]).map((r) => (
                 <option key={r} value={r}>{ROLE_LABELS[r]}</option>
               ))}
-            </select>
+            </FilterSelect>
             <button
               type="submit"
               disabled={isNewUsernameTaken}
@@ -416,7 +417,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
                             </div>
                           </td>
                           <td className="px-2 py-2">
-                            <select
+                            <FilterSelect
                               value={editForm.role}
                               onChange={(e) => setEditForm({ ...editForm, role: e.target.value as UserRole })}
                               className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold"
@@ -424,7 +425,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
                               {(Object.keys(ROLE_LABELS) as UserRole[]).map((r) => (
                                 <option key={r} value={r}>{ROLE_LABELS[r]}</option>
                               ))}
-                            </select>
+                            </FilterSelect>
                           </td>
                           <td className="px-2 py-2">
                             <input
@@ -552,15 +553,15 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
           <form onSubmit={addEquipment} className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-7">
             <input placeholder="Código (ej: MCY-01)" value={newEq.code} onChange={(e) => setNewEq({ ...newEq, code: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
             <input placeholder="Nombre del equipo *" value={newEq.name} onChange={(e) => setNewEq({ ...newEq, name: e.target.value })} className="rounded-xl border px-3 py-2 text-xs sm:col-span-2" required />
-            <select value={newEq.line} onChange={(e) => setNewEq({ ...newEq, line: e.target.value })} className="rounded-xl border px-3 py-2 text-xs font-bold">
+            <FilterSelect value={newEq.line} onChange={(e) => setNewEq({ ...newEq, line: e.target.value })} className="rounded-xl border px-3 py-2 text-xs font-bold">
               {lines.map((l) => <option key={l} value={l}>{l}</option>)}
-            </select>
+            </FilterSelect>
             <input placeholder="Potencia (ej: 15 HP)" value={newEq.powerHp} onChange={(e) => setNewEq({ ...newEq, powerHp: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
-            <select value={newEq.criticality} onChange={(e) => setNewEq({ ...newEq, criticality: e.target.value as EquipmentItem['criticality'] })} className="rounded-xl border px-3 py-2 text-xs font-bold">
+            <FilterSelect value={newEq.criticality} onChange={(e) => setNewEq({ ...newEq, criticality: e.target.value as EquipmentItem['criticality'] })} className="rounded-xl border px-3 py-2 text-xs font-bold">
               <option value="ALTA">ALTA</option>
               <option value="MEDIA">MEDIA</option>
               <option value="BAJA">BAJA</option>
-            </select>
+            </FilterSelect>
             <button type="submit" className="inline-flex items-center justify-center gap-1 rounded-xl bg-agromar-700 py-2 text-xs font-bold text-white hover:bg-agromar-800">
               <Plus className="h-4 w-4" /> Agregar
             </button>
@@ -600,7 +601,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
                             />
                           </td>
                           <td className="px-2 py-2">
-                            <select
+                            <FilterSelect
                               value={editEqForm.line}
                               onChange={(e) => setEditEqForm({ ...editEqForm, line: e.target.value })}
                               className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold"
@@ -608,7 +609,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
                               {lines.map((l) => (
                                 <option key={l} value={l}>{l}</option>
                               ))}
-                            </select>
+                            </FilterSelect>
                           </td>
                           <td className="px-2 py-2">
                             <input
@@ -619,7 +620,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
                             />
                           </td>
                           <td className="px-2 py-2">
-                            <select
+                            <FilterSelect
                               value={editEqForm.criticality}
                               onChange={(e) => setEditEqForm({ ...editEqForm, criticality: e.target.value as EquipmentItem['criticality'] })}
                               className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold"
@@ -627,7 +628,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
                               <option value="ALTA">ALTA</option>
                               <option value="MEDIA">MEDIA</option>
                               <option value="BAJA">BAJA</option>
-                            </select>
+                            </FilterSelect>
                           </td>
                           <td className="whitespace-nowrap px-3 py-2 text-right">
                             <div className="inline-flex items-center gap-1">

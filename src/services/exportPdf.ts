@@ -203,7 +203,7 @@ export function exportOfficialFormPdf(
       ['Correlativo:', record.correlative, 'Fecha:', record.date],
       record.code === 'PH-R-513'
         ? ['Línea / Área:', record.line || '-', 'Tipo Mtto:', record.payload?.tipoMantenimiento || 'Mantenimiento Preventivo']
-        : ['Línea / Área:', record.line || '-', 'Equipo:', record.equipment || '-'],
+        : ['Línea / Área:', record.line || (record.code === 'PH-R-502' && record.payload?.areaProceso) || '-', 'Equipo:', record.equipment || '-'],
       [
         'Técnicos:',
         record.assignedUserNames && record.assignedUserNames.length > 0
@@ -234,7 +234,7 @@ export function exportOfficialFormPdf(
       startY: y,
       head: [['DATOS DE LA ORDEN DE MANTENIMIENTO (OT)']],
       body: [
-        [`Tipo: ${p.tipo || 'PREVENTIVO'}   |   Prioridad: ${prioridadLabel}   |   Línea: ${p.linea || record.line || '-'}`],
+        [`Tipo: ${p.tipo || 'PREVENTIVO'}   |   Prioridad: ${prioridadLabel}   |   Línea: ${record.line || p.linea || '-'}`],
         [`Inicio: ${inicioStr}   |   Finalización: ${finStr}   |   Horas Hombre: ${hhStr}`],
         [`Trabajos a realizar: ${p.trabajosARealizar || record.title}`],
         [`Descripción: ${p.descripcionTarea || '-'}`],
@@ -267,10 +267,11 @@ export function exportOfficialFormPdf(
 
     const selected: string[] = Array.isArray(p.herramientas) ? p.herramientas : [];
     const rows: string[][] = [];
-    for (let i = 0; i < PH_R_505_TOOLS.length; i += 3) {
-      const t1 = PH_R_505_TOOLS[i] || '';
-      const t2 = PH_R_505_TOOLS[i + 1] || '';
-      const t3 = PH_R_505_TOOLS[i + 2] || '';
+    const toolsForOrder = [...new Set([...PH_R_505_TOOLS, ...selected])];
+    for (let i = 0; i < toolsForOrder.length; i += 3) {
+      const t1 = toolsForOrder[i] || '';
+      const t2 = toolsForOrder[i + 1] || '';
+      const t3 = toolsForOrder[i + 2] || '';
       rows.push([
         t1, selected.includes(t1) ? 'X' : '',
         t2, selected.includes(t2) ? 'X' : '',
@@ -371,6 +372,7 @@ export function exportOfficialFormPdf(
     y = (doc as any).lastAutoTable.finalY + 5;
   } else {
     const hiddenKeys = new Set(['zonaSeleccionada', 'zonaFiltro', 'tipoMantenimiento']);
+    if (record.code === 'PH-R-502') hiddenKeys.add('areaProceso');
     Object.entries(p)
       .filter(([k]) => !hiddenKeys.has(k))
       .forEach(([key, val]) => {

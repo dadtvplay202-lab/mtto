@@ -344,7 +344,15 @@ export interface PreventivePlan {
   notes?: string;
 }
 
+export interface Tool505 {
+  name: string;
+  category?: 'Herramienta' | 'Insumo';
+  active: boolean;
+}
+
 export interface AppDatabase {
+  tools505?: Tool505[];
+  cleaningEquipment502?: string[];
   users: User[];
   equipment: EquipmentItem[];
   equipmentCategories?: EquipmentCategoryItem[];

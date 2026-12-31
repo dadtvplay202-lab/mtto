@@ -1,3 +1,4 @@
+import { FilterSelect } from '../components/FilterSelect';
 import React, { useMemo, useState } from 'react';
 import {
   Plus,
@@ -642,7 +643,7 @@ export const PreventivePage: React.FC<PreventivePageProps> = ({
                   className="w-56 rounded-xl border border-slate-200 py-1.5 pl-8 pr-2 text-xs"
                 />
               </div>
-              <select
+              <FilterSelect
                 value={freqFilter}
                 onChange={(e) => setFreqFilter(e.target.value)}
                 className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700"
@@ -651,7 +652,7 @@ export const PreventivePage: React.FC<PreventivePageProps> = ({
                 {(Object.keys(FREQ_LABELS) as PreventiveFrequency[]).map((f) => (
                   <option key={f} value={f}>{FREQ_LABELS[f]}</option>
                 ))}
-              </select>
+              </FilterSelect>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -742,7 +743,7 @@ export const PreventivePage: React.FC<PreventivePageProps> = ({
 
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-600">FRECUENCIA *</label>
-                  <select
+                  <FilterSelect
                     value={form.frequency}
                     onChange={(e) => setForm({ ...form, frequency: e.target.value as PreventiveFrequency })}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
@@ -750,7 +751,7 @@ export const PreventivePage: React.FC<PreventivePageProps> = ({
                     {(Object.keys(FREQ_LABELS) as PreventiveFrequency[]).map((f) => (
                       <option key={f} value={f}>{FREQ_LABELS[f]}</option>
                     ))}
-                  </select>
+                  </FilterSelect>
                 </div>
 
                 <div className="sm:col-span-2 lg:col-span-4">

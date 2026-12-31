@@ -1,11 +1,14 @@
+import { CleaningEquipment502 } from '../components/CleaningEquipment502';
+import { ToolPicker505 } from '../components/ToolPicker505';
+import type { Tool505 } from '../types';
+import { FilterSelect } from '../components/FilterSelect';
 import React, { useState } from 'react';
-import { ArrowLeft, Save, FileSpreadsheet, FileText, Plus, Trash2, Check, Camera, Clock, Package, Search } from 'lucide-react';
+import { ArrowLeft, Save, FileSpreadsheet, FileText, Plus, Trash2, Check, Camera, Clock, Package } from 'lucide-react';
 import { ActivityPhotos, ActivityRecord, EquipmentItem, FormatMetaOverride, OfficialFormRecord, OfficialFormatCode, SparePartItem, SparePartUsage, User, WorkOrderPriority } from '../types';
 import {
   FORMAT_BY_CODE,
   PLANT_LINES,
-  PH_R_505_TOOLS,
-  PH_R_502_EQUIPMENTS,
+  isAdminUser,
   PH_R_502_PARTS,
   PH_R_502_MATERIALS,
   PH_R_503_SECTIONS,
@@ -44,6 +47,10 @@ interface FormatEditorPageProps {
   metaOverride?: FormatMetaOverride;
   existingCount: number;
   onSave: (record: OfficialFormRecord, syncToPlan519?: boolean) => void;
+  cleaningEquipment502?: string[];
+  onAddCleaningEquipment: (name: string) => void;
+  tools505?: Tool505[];
+  onToolsChange: (items: Tool505[]) => void;
   onSaveUserSignature: (dataUrl: string) => void;
   onBack: () => void;
 }
@@ -82,7 +89,6 @@ function buildDefaultPayload(code: OfficialFormatCode, user: User): Record<strin
     case 'PH-R-505':
       return {
         tipo: 'PREVENTIVO',
-        linea: 'PULPAS',
         prioridad: 'MEDIA' as WorkOrderPriority,
         fechaInicio: today,
         horaInicio: '',
@@ -97,7 +103,7 @@ function buildDefaultPayload(code: OfficialFormatCode, user: User): Record<strin
         observaciones: [{ num: 1, fecha: today, hora: new Date().toTimeString().slice(0, 5), realizadoPor: user.fullName, detalle: '' }],
       };
     case 'PH-R-502':
-      return { areaProceso: 'PULPAS', equipos: [] as string[], partes: [] as string[], materiales: [] as string[], observaciones: '' };
+      return { equipos: [] as string[], partes: [] as string[], materiales: [] as string[], observaciones: '' };
     case 'PH-R-503':
       return {
         equipo: '',
@@ -278,6 +284,10 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
   metaOverride,
   existingCount,
   onSave,
+  cleaningEquipment502,
+  onAddCleaningEquipment,
+  tools505,
+  onToolsChange,
   onSaveUserSignature,
   onBack,
 }) => {
@@ -298,17 +308,8 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
   ));
   const timerStart = getTimerStartLocal(sourceActivity?.timerStartedAt);
 
-  const mapLineToArea = (raw?: string): string => {
-    const up = (raw || '').toUpperCase();
-    if (up.includes('NARANJA')) return 'NARANJA';
-    if (up.includes('KION')) return 'KION';
-    if (up.includes('PIÑA') || up.includes('PINA')) return 'PIÑA';
-    if (up.includes('PULPA') || up.includes('MARACUYA') || up.includes('MANGO')) return 'PULPAS';
-    return raw || 'PULPAS';
-  };
-
   const [date, setDate] = useState(existing?.date || (usesActivityTimer ? timerStart?.date : '') || sourceActivity?.startDate || (sourceActivity ? today : ''));
-  const [line, setLine] = useState(existing?.line || sourceActivity?.line || '');
+  const [line, setLine] = useState(existing?.line || (code === 'PH-R-502' && existing?.payload?.areaProceso) || (code === 'PH-R-505' && existing?.payload?.linea) || sourceActivity?.line || '');
   const [equipment, setEquipment] = useState(existing?.equipment || sourceActivity?.equipmentName || '');
   const [title, setTitle] = useState(existing?.title || sourceActivity?.activity || meta.shortName);
   const [assignedUserIds, setAssignedUserIds] = useState<string[]>(() => {
@@ -362,7 +363,6 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
       return {
         ...base,
         tipo: isCorr ? 'CORRECTIVO' : 'PREVENTIVO',
-        linea: mapLineToArea(sourceActivity.line),
         prioridad: inferredPriority,
         fechaInicio: timerStart?.date || sourceActivity.startDate || today,
         horaInicio: usesActivityTimer ? (timerStart?.time || sourceActivity.startTime || '') : '',
@@ -383,7 +383,6 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
     if (code === 'PH-R-502') {
       return {
         ...base,
-        areaProceso: mapLineToArea(sourceActivity.line),
         observaciones: `Post-mantenimiento: ${sourceActivity.activity}`,
       };
     }
@@ -394,11 +393,6 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
   const [savedNotice, setSavedNotice] = useState(false);
   const [lastSavedRecord, setLastSavedRecord] = useState<OfficialFormRecord | null>(null);
   const [validationError, setValidationError] = useState('');
-  const [toolSearch, setToolSearch] = useState('');
-  const normalizedToolSearch = toolSearch.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const filteredTools = PH_R_505_TOOLS.filter((tool) =>
-    tool.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(normalizedToolSearch)
-  );
   const calculatedManHours = code === 'PH-R-505' && !isReadOnly
     ? usesActivityTimer && sourceActivity
       ? calculateTimerManHours(sourceActivity.timerElapsedSeconds ?? 0, assignedUserIds.length)
@@ -448,7 +442,12 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
       assignedUserNames: names,
       createdAt: existing?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      payload: calculatedManHours ? { ...payload, horasHombre: calculatedManHours.manHours } : payload,
+      payload: {
+        ...payload,
+        ...(code === 'PH-R-505' ? { linea: line } : {}),
+        ...(code === 'PH-R-502' ? { areaProceso: line } : {}),
+        ...(calculatedManHours ? { horasHombre: calculatedManHours.manHours } : {}),
+      },
       signatures,
     };
   };
@@ -584,7 +583,7 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
         </div>
         <div>
           <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Línea / Área *</label>
-          <select
+          <FilterSelect
             value={line}
             onChange={(e) => {
               setValidationError('');
@@ -596,12 +595,12 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
             {lines.map((l) => (
               <option key={l} value={l}>{l}</option>
             ))}
-          </select>
+          </FilterSelect>
         </div>
         {code === 'PH-R-513' ? (
           <div>
             <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Tipo de Mantenimiento</label>
-            <select
+            <FilterSelect
               value={payload.tipoMantenimiento || 'Mantenimiento Preventivo'}
               onChange={(e) => setPayload({ ...payload, tipoMantenimiento: e.target.value })}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold"
@@ -609,7 +608,7 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
               <option value="Mantenimiento Preventivo">Mantenimiento Preventivo</option>
               <option value="Mantenimiento Correctivo">Mantenimiento Correctivo</option>
               <option value="Mantenimiento Predictivo">Mantenimiento Predictivo</option>
-            </select>
+            </FilterSelect>
           </div>
         ) : (
           <div>
@@ -673,7 +672,7 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
         {/* === PH-R-505 === */}
         {code === 'PH-R-505' && (
           <div className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">Tipo de Mantenimiento</label>
                 <div className="flex gap-2">
@@ -715,23 +714,6 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
                       }`}
                     >
                       {pr.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">Línea Oficial (PH-R-505)</label>
-                <div className="flex flex-wrap gap-1.5">
-                  {['PULPAS', 'NARANJA', 'KION', 'PIÑA', 'PLANTA'].map((l) => (
-                    <button
-                      key={l}
-                      type="button"
-                      onClick={() => setPayload({ ...payload, linea: l })}
-                      className={`rounded-lg border px-3 py-2 text-xs font-bold ${
-                        payload.linea === l ? 'border-agromar-700 bg-agromar-700 text-white' : 'border-slate-200 bg-slate-50 text-slate-700'
-                      }`}
-                    >
-                      {l}
                     </button>
                   ))}
                 </div>
@@ -836,47 +818,14 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
               />
             </div>
 
-            <div>
-              <label className="mb-2 block text-xs font-bold uppercase text-slate-700">
-                Herramientas e Insumos Utilizados ({(payload.herramientas || []).length} marcados)
-              </label>
-              <div className="relative mb-2">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="search"
-                  value={toolSearch}
-                  onChange={(e) => setToolSearch(e.target.value)}
-                  placeholder="Buscar herramienta o insumo..."
-                  aria-label="Buscar herramienta o insumo"
-                  className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-3 text-xs outline-none focus:border-agromar-500 focus:ring-2 focus:ring-agromar-100"
-                />
-              </div>
-              <div className="grid max-h-72 grid-cols-1 gap-1.5 overflow-y-auto rounded-xl border border-slate-200 p-2 sm:grid-cols-2 lg:grid-cols-3">
-                {filteredTools.map((tool) => {
-                  const checked = (payload.herramientas || []).includes(tool);
-                  return (
-                    <button
-                      type="button"
-                      key={tool}
-                      onClick={() => toggleArrayVal('herramientas', tool)}
-                      className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-[11px] font-semibold transition ${
-                        checked ? 'border-agromar-600 bg-agromar-50 text-agromar-900' : 'border-slate-100 bg-white text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${checked ? 'border-agromar-700 bg-agromar-700 text-white' : 'border-slate-300'}`}>
-                        {checked && <Check className="h-3 w-3" />}
-                      </span>
-                      <span className="truncate">{tool}</span>
-                    </button>
-                  );
-                })}
-                {filteredTools.length === 0 && (
-                  <p className="col-span-full py-4 text-center text-xs text-slate-500">
-                    No se encontraron herramientas o insumos.
-                  </p>
-                )}
-              </div>
-            </div>
+            <ToolPicker505
+              catalog={tools505}
+              selected={payload.herramientas || []}
+              admin={isAdminUser(currentUser)}
+              readOnly={isReadOnly}
+              save={onToolsChange}
+              select={herramientas => setPayload(prev => ({ ...prev, herramientas }))}
+            />
 
             {/* Repuestos Utilizados */}
             <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
@@ -887,7 +836,7 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
                 {!isReadOnly && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     {sparePartsCatalog.length > 0 && (
-                      <select
+                      <FilterSelect
                         defaultValue=""
                         onChange={(e) => {
                           const selected = sparePartsCatalog.find((s) => s.id === e.target.value);
@@ -919,7 +868,7 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
                             [{sp.nisiraCode}] {sp.name} (Stock: {sp.stock} {sp.unit})
                           </option>
                         ))}
-                      </select>
+                      </FilterSelect>
                     )}
                     <button
                       type="button"
@@ -1131,40 +1080,13 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
         {/* === PH-R-502 === */}
         {code === 'PH-R-502' && (
           <div className="space-y-4">
-            <div className="flex flex-wrap gap-2">
-              {['KION', 'PULPAS', 'NARANJA', 'MANDARINA'].map((a) => (
-                <button
-                  type="button"
-                  key={a}
-                  onClick={() => setPayload({ ...payload, areaProceso: a })}
-                  className={`rounded-xl border px-4 py-2 text-xs font-bold ${
-                    payload.areaProceso === a ? 'border-agromar-700 bg-agromar-700 text-white' : 'border-slate-200 bg-slate-50'
-                  }`}
-                >
-                  {a}
-                </button>
-              ))}
-            </div>
-            <div>
-              <p className="mb-1.5 text-xs font-bold text-slate-700">Equipos a Limpiar ({(payload.equipos || []).length})</p>
-              <div className="grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto rounded-xl border p-2 sm:grid-cols-2 lg:grid-cols-3">
-                {PH_R_502_EQUIPMENTS.map((eq) => {
-                  const sel = (payload.equipos || []).includes(eq);
-                  return (
-                    <button
-                      type="button"
-                      key={eq}
-                      onClick={() => toggleArrayVal('equipos', eq)}
-                      className={`rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-semibold ${
-                        sel ? 'border-agromar-600 bg-agromar-50 text-agromar-900' : 'border-slate-100 text-slate-600'
-                      }`}
-                    >
-                      {sel ? '✓ ' : ''}{eq}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <CleaningEquipment502
+              custom={cleaningEquipment502}
+              selected={payload.equipos || []}
+              readOnly={isReadOnly}
+              add={onAddCleaningEquipment}
+              select={equipos => setPayload(prev => ({ ...prev, equipos }))}
+            />
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <p className="mb-1.5 text-xs font-bold text-slate-700">Partes del Equipo</p>
@@ -1833,7 +1755,7 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
                     <td className="px-2 py-2 font-bold text-slate-400">{row.item}</td>
                     <td className="px-2 py-2 font-semibold">{row.trabajo || row.area}</td>
                     <td className="px-2 py-2 text-center">
-                      <select
+                      <FilterSelect
                         value={row.codigo}
                         onChange={(e) => {
                           const next = [...payload.items];
@@ -1845,7 +1767,7 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
                         {(code === 'PH-R-506' ? ['IP', 'P', 'R', 'I', 'IG', 'OK'] : ['M', 'P', 'R', 'I', 'OK']).map((c) => (
                           <option key={c} value={c}>{c}</option>
                         ))}
-                      </select>
+                      </FilterSelect>
                     </td>
                     <td className="px-2 py-1">
                       <input
@@ -1930,7 +1852,7 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
           <div className="space-y-3">
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-700">Filtrar por Zona (448 luminarias totales)</label>
-              <select
+              <FilterSelect
                 value={payload.zonaFiltro}
                 onChange={(e) => setPayload({ ...payload, zonaFiltro: e.target.value })}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
@@ -1940,7 +1862,7 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
                     {z.zone} (#{z.from} – #{z.to})
                   </option>
                 ))}
-              </select>
+              </FilterSelect>
             </div>
             <div className="max-h-80 overflow-auto">
               <table className="w-full text-left text-xs">
@@ -1959,7 +1881,7 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
                       <tr key={row.numero}>
                         <td className="px-2 py-2 font-extrabold text-agromar-800">#{row.numero}</td>
                         <td className="px-2 py-1">
-                          <select
+                          <FilterSelect
                             value={row.estado}
                             onChange={(e) => {
                               const next = [...payload.luminarias];
@@ -1973,7 +1895,7 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
                             {['OK', 'FALTA PANT', 'FALTA 1', 'FALTA 2', 'QUEM 1', 'QUEM 2'].map((st) => (
                               <option key={st} value={st}>{st}</option>
                             ))}
-                          </select>
+                          </FilterSelect>
                         </td>
                         <td className="px-2 py-1">
                           <input
@@ -2043,11 +1965,11 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
         {/* === PH-R-511 & PH-R-512 === */}
         {(code === 'PH-R-511' || code === 'PH-R-512') && (
           <div className="grid gap-3 sm:grid-cols-3">
-            <select value={payload.condicion} onChange={(e) => setPayload({ ...payload, condicion: e.target.value })} className="rounded-xl border px-3 py-2 text-xs font-bold">
+            <FilterSelect value={payload.condicion} onChange={(e) => setPayload({ ...payload, condicion: e.target.value })} className="rounded-xl border px-3 py-2 text-xs font-bold">
               <option value="NUEVO">NUEVO</option>
               <option value="USADO">SEGUNDO USO / USADO</option>
               {code === 'PH-R-512' && <option value="MANTENIMIENTO">MANTENIMIENTO</option>}
-            </select>
+            </FilterSelect>
             <input placeholder="Nombre del Equipo" value={payload.nombreEquipo || ''} onChange={(e) => setPayload({ ...payload, nombreEquipo: e.target.value })} className="rounded-xl border px-3 py-2 text-xs sm:col-span-2" />
             <input placeholder="Modelo #" value={payload.modelo || ''} onChange={(e) => setPayload({ ...payload, modelo: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
             <input placeholder="Serie #" value={payload.serie || ''} onChange={(e) => setPayload({ ...payload, serie: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
@@ -2065,11 +1987,11 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
         {code === 'PH-R-001' && (
           <div className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-3">
-              <select value={payload.tipoEvento} onChange={(e) => setPayload({ ...payload, tipoEvento: e.target.value })} className="rounded-xl border px-3 py-2 text-xs font-bold">
+              <FilterSelect value={payload.tipoEvento} onChange={(e) => setPayload({ ...payload, tipoEvento: e.target.value })} className="rounded-xl border px-3 py-2 text-xs font-bold">
                 {['Charla diaria', 'Reunión', 'Capacitación interna', 'Capacitación externa', 'Inducción', 'Simulacro', 'Auditoría'].map((ev) => (
                   <option key={ev} value={ev}>{ev}</option>
                 ))}
-              </select>
+              </FilterSelect>
               <input placeholder="Tema" value={payload.tema || ''} onChange={(e) => setPayload({ ...payload, tema: e.target.value })} className="rounded-xl border px-3 py-2 text-xs sm:col-span-2" />
               <input placeholder="Instructor" value={payload.instructor || ''} onChange={(e) => setPayload({ ...payload, instructor: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
               <input placeholder="Duración" value={payload.duracion || ''} onChange={(e) => setPayload({ ...payload, duracion: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />

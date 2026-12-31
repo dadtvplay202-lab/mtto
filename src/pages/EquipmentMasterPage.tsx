@@ -1,3 +1,4 @@
+import { FilterSelect } from '../components/FilterSelect';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ExcelJS from 'exceljs';
 import {
@@ -1464,7 +1465,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <select
+              <FilterSelect
                 value={eqCatFilter}
                 onChange={(e) => setEqCatFilter(e.target.value)}
                 className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
@@ -1473,8 +1474,8 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
                 {categoryList.map((c) => (
                   <option key={c.key} value={c.key}>{c.label}</option>
                 ))}
-              </select>
-              <select
+              </FilterSelect>
+              <FilterSelect
                 value={eqLineFilter}
                 onChange={(e) => setEqLineFilter(e.target.value)}
                 className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
@@ -1483,8 +1484,8 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
                 {lines.map((l) => (
                   <option key={l} value={l}>{l}</option>
                 ))}
-              </select>
-              <select
+              </FilterSelect>
+              <FilterSelect
                 value={eqCritFilter}
                 onChange={(e) => setEqCritFilter(e.target.value)}
                 className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
@@ -1493,7 +1494,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
                 <option value="ALTA">Criticidad ALTA</option>
                 <option value="MEDIA">Criticidad MEDIA</option>
                 <option value="BAJA">Criticidad BAJA</option>
-              </select>
+              </FilterSelect>
               <span className="ml-auto self-center text-xs font-bold text-slate-500">
                 Mostrando {filteredEquipment.length} de {equipment.length} equipos
               </span>
@@ -1701,7 +1702,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <FilterSelect
                 value={spCatFilter}
                 onChange={(e) => { setSpCatFilter(e.target.value); setSpPage(1); }}
                 className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
@@ -1710,8 +1711,8 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
                 {spareCategories.map((c) => (
                   <option key={c} value={c}>{c}</option>
                 ))}
-              </select>
-              <select
+              </FilterSelect>
+              <FilterSelect
                 value={spWarehouseFilter}
                 onChange={(e) => { setSpWarehouseFilter(e.target.value); setSpPage(1); }}
                 className="max-w-72 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
@@ -1720,7 +1721,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
                 {spareWarehouses.map(({ key, label }) => (
                   <option key={key} value={key}>{label}</option>
                 ))}
-              </select>
+              </FilterSelect>
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900">
                 <input
                   type="checkbox"
@@ -1844,7 +1845,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <FilterSelect
                 value={reqStatusFilter}
                 onChange={(e) => setReqStatusFilter(e.target.value)}
                 className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700"
@@ -1855,7 +1856,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
                 <option value="EN_COMPRA">EN COMPRA</option>
                 <option value="ENTREGADO">ENTREGADO</option>
                 <option value="RECHAZADO">RECHAZADO</option>
-              </select>
+              </FilterSelect>
             </div>
             <button
               type="button"
@@ -1930,7 +1931,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
                         </td>
                         <td className="px-3 py-2.5 text-center">
                           {isSup ? (
-                            <select
+                            <FilterSelect
                               value={req.status}
                               onChange={(e) => {
                                 const nextStatus = e.target.value as MaterialRequestStatus;
@@ -2000,7 +2001,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
                               <option value="EN_COMPRA">EN COMPRA</option>
                               <option value="ENTREGADO">ENTREGADO</option>
                               <option value="RECHAZADO">RECHAZADO</option>
-                            </select>
+                            </FilterSelect>
                           ) : (
                             <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-extrabold text-slate-700">
                               {req.status}
@@ -2162,13 +2163,13 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
               <div className="grid gap-3 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-[11px] font-bold text-slate-600">LÍNEA / ÁREA</label>
-                  <select
+                  <FilterSelect
                     value={reqForm.line}
                     onChange={(e) => setReqForm({ ...reqForm, line: e.target.value })}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
                   >
                     {lines.map((l) => <option key={l} value={l}>{l}</option>)}
-                  </select>
+                  </FilterSelect>
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-bold text-slate-600">EQUIPO</label>
@@ -2185,7 +2186,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-bold text-slate-600">PRIORIDAD</label>
-                  <select
+                  <FilterSelect
                     value={reqForm.priority}
                     onChange={(e) => setReqForm({ ...reqForm, priority: e.target.value as WorkOrderPriority })}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
@@ -2194,7 +2195,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
                     <option value="MEDIA">MEDIA</option>
                     <option value="ALTA">ALTA</option>
                     <option value="CRITICA">CRÍTICA</option>
-                  </select>
+                  </FilterSelect>
                 </div>
               </div>
 
@@ -2392,7 +2393,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-bold text-slate-600">CRITICIDAD</label>
-                <select
+                <FilterSelect
                   value={eqForm.criticality}
                   onChange={(e) => setEqForm({ ...eqForm, criticality: e.target.value as EquipmentItem['criticality'] })}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
@@ -2400,7 +2401,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
                   <option value="ALTA">🔴 ALTA</option>
                   <option value="MEDIA">🟠 MEDIA</option>
                   <option value="BAJA">🟢 BAJA</option>
-                </select>
+                </FilterSelect>
               </div>
 
               <div>

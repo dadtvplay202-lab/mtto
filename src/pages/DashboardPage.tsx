@@ -1,3 +1,4 @@
+import { FilterSelect } from '../components/FilterSelect';
 import React, { useMemo, useState } from 'react';
 import {
   Wrench,
@@ -510,7 +511,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </button>
             ))}
             {compMode === 'YEAR' ? (
-              <select
+              <FilterSelect
                 value={compYear}
                 onChange={(e) => setCompYear(e.target.value)}
                 className="ml-0.5 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-700"
@@ -518,9 +519,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 {availableYears.map((y) => (
                   <option key={y} value={y}>{y}</option>
                 ))}
-              </select>
+              </FilterSelect>
             ) : (
-              <select
+              <FilterSelect
                 value={compMonth}
                 onChange={(e) => setCompMonth(e.target.value)}
                 className="ml-0.5 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-700"
@@ -530,10 +531,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     {MONTHS_SHORT_ES[ym.slice(5, 7)] || ym.slice(5, 7)} {ym.slice(0, 4)}
                   </option>
                 ))}
-              </select>
+              </FilterSelect>
             )}
             {compMode === 'WEEK' && (
-              <select
+              <FilterSelect
                 value={compWeek}
                 onChange={(e) => setCompWeek(e.target.value)}
                 className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-700"
@@ -542,7 +543,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <option value="S2">S2</option>
                 <option value="S3">S3</option>
                 <option value="S4">S4</option>
-              </select>
+              </FilterSelect>
             )}
           </div>
           <p className="mt-2 text-2xl font-black text-slate-900">

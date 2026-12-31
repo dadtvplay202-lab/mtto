@@ -1,3 +1,4 @@
+import { FilterSelect } from '../components/FilterSelect';
 import React, { useState } from 'react';
 import { Plus, Activity, Trash2 } from 'lucide-react';
 import { EquipmentItem, PredictiveReading, User } from '../types';
@@ -87,9 +88,9 @@ export const PredictivePage: React.FC<PredictivePageProps> = ({
       {showForm && (
         <form onSubmit={handleAdd} className="grid gap-3 rounded-2xl border border-agromar-200 bg-white p-4 shadow-sm sm:grid-cols-4">
           <input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
-          <select value={form.line} onChange={(e) => setForm({ ...form, line: e.target.value })} className="rounded-xl border px-3 py-2 text-xs font-bold">
+          <FilterSelect value={form.line} onChange={(e) => setForm({ ...form, line: e.target.value })} className="rounded-xl border px-3 py-2 text-xs font-bold">
             {lines.map((l) => <option key={l} value={l}>{l}</option>)}
-          </select>
+          </FilterSelect>
           <input placeholder="Equipo" value={form.equipment} onChange={(e) => setForm({ ...form, equipment: e.target.value })} className="rounded-xl border px-3 py-2 text-xs sm:col-span-2" required />
 
           <input type="number" step="0.1" placeholder="Amp R (A)" value={form.ampR} onChange={(e) => setForm({ ...form, ampR: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
@@ -100,11 +101,11 @@ export const PredictivePage: React.FC<PredictivePageProps> = ({
           <input type="number" step="0.1" placeholder="Temp (°C)" value={form.temperatureC} onChange={(e) => setForm({ ...form, temperatureC: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
           <input type="number" step="0.1" placeholder="Vibración (mm/s)" value={form.vibrationMmS} onChange={(e) => setForm({ ...form, vibrationMmS: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
           <input type="number" placeholder="Horómetro (h)" value={form.operatingHours} onChange={(e) => setForm({ ...form, operatingHours: e.target.value })} className="rounded-xl border px-3 py-2 text-xs" />
-          <select value={form.condition} onChange={(e) => setForm({ ...form, condition: e.target.value as any })} className="rounded-xl border px-3 py-2 text-xs font-bold">
+          <FilterSelect value={form.condition} onChange={(e) => setForm({ ...form, condition: e.target.value as any })} className="rounded-xl border px-3 py-2 text-xs font-bold">
             <option value="NORMAL">NORMAL</option>
             <option value="ALERTA">ALERTA</option>
             <option value="CRITICO">CRITICO</option>
-          </select>
+          </FilterSelect>
 
           <input placeholder="Diagnóstico / Recomendación" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="rounded-xl border px-3 py-2 text-xs sm:col-span-3" />
           <button type="submit" className="rounded-xl bg-agromar-700 py-2 text-xs font-bold text-white hover:bg-agromar-800">

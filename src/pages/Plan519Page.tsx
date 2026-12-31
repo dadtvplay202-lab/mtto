@@ -1,3 +1,4 @@
+import { FilterSelect } from '../components/FilterSelect';
 import React, { useState } from 'react';
 import { Plus, FileSpreadsheet, FileText, Trash2 } from 'lucide-react';
 import { FormatMetaOverride, Plan519Item } from '../types';
@@ -82,7 +83,7 @@ export const Plan519Page: React.FC<Plan519PageProps> = ({ items, lines, metaOver
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
+          <FilterSelect
             value={month}
             onChange={(e) => setMonth(Number(e.target.value))}
             className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
@@ -90,7 +91,7 @@ export const Plan519Page: React.FC<Plan519PageProps> = ({ items, lines, metaOver
             {MONTHS.map((m, i) => (
               <option key={m} value={i + 1}>{m} {year}</option>
             ))}
-          </select>
+          </FilterSelect>
           <button
             onClick={() => exportPlan519Excel(monthItems, year, month, metaOverride)}
             className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
@@ -115,7 +116,7 @@ export const Plan519Page: React.FC<Plan519PageProps> = ({ items, lines, metaOver
           placeholder="Agregar actividad al plan mensual PH-R-519..."
           className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm"
         />
-        <select
+        <FilterSelect
           value={newLine}
           onChange={(e) => setNewLine(e.target.value)}
           className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium"
@@ -123,7 +124,7 @@ export const Plan519Page: React.FC<Plan519PageProps> = ({ items, lines, metaOver
           {lines.map((l) => (
             <option key={l} value={l}>{l}</option>
           ))}
-        </select>
+        </FilterSelect>
         <button
           type="submit"
           className="inline-flex items-center justify-center gap-1 rounded-xl bg-agromar-700 px-4 py-2 text-xs font-bold text-white hover:bg-agromar-800"

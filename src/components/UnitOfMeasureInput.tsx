@@ -1,3 +1,4 @@
+import { FilterSelect } from '../components/FilterSelect';
 import React, { useMemo, useState } from 'react';
 import type { SparePartItem } from '../types';
 
@@ -50,7 +51,7 @@ export const UnitOfMeasureInput: React.FC<UnitOfMeasureInputProps> = ({
   }
 
   return (
-    <select
+    <FilterSelect
       disabled={disabled}
       value={current || 'UND'}
       onChange={(event) => {
@@ -66,6 +67,6 @@ export const UnitOfMeasureInput: React.FC<UnitOfMeasureInputProps> = ({
     >
       {units.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
       <option value="__OTHER__">Otra unidad...</option>
-    </select>
+    </FilterSelect>
   );
 };

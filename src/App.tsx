@@ -491,6 +491,12 @@ export default function App() {
     >
       {editorTarget ? (
         <FormatEditorPage
+          tools505={db.tools505}
+          cleaningEquipment502={db.cleaningEquipment502}
+          onAddCleaningEquipment={name => persist(prev => ({
+            ...prev, cleaningEquipment502: [...(prev.cleaningEquipment502 || []), name],
+          }))}
+          onToolsChange={tools505 => persist(prev => ({ ...prev, tools505 }))}
           code={editorTarget.code}
           existing={db.forms.find((f) => f.id === editorTarget.recordId)}
           sourceActivity={editorTarget.sourceActivity}

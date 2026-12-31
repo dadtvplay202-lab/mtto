@@ -718,7 +718,7 @@ export async function exportOfficialFormExcel(
     // Row 14: FECHA: _____  LINEA:  PULPAS [ ]  NARANJA [ ]  KION [ ]  PIÑA [ ]
     ws.getRow(13).height = 8;
     ws.getRow(14).height = 20;
-    const lineaVal = String(p.linea || record.line || '').toUpperCase();
+    const lineaVal = String(record.line || p.linea || '').toUpperCase();
     const isPulpas = lineaVal.includes('PULPA') || lineaVal.includes('MARACUYA') || lineaVal.includes('MANGO');
     const isNaranja = lineaVal.includes('NARANJA');
     const isKion = lineaVal.includes('KION');
@@ -817,11 +817,12 @@ export async function exportOfficialFormExcel(
 
     const selectedTools: string[] = Array.isArray(p.herramientas) ? p.herramientas : [];
     let rowCursor = 26;
-    for (let i = 0; i < PH_R_505_TOOLS.length; i += 3) {
-      const t1 = PH_R_505_TOOLS[i] || '';
-      const t2 = PH_R_505_TOOLS[i + 1] || '';
-      const t3 = PH_R_505_TOOLS[i + 2] || '';
-      ws.getRow(rowCursor).height = 16;
+    const toolsForOrder = [...new Set([...PH_R_505_TOOLS, ...selectedTools])];
+    for (let i = 0; i < toolsForOrder.length; i += 3) {
+      const t1 = toolsForOrder[i] || '';
+      const t2 = toolsForOrder[i + 1] || '';
+      const t3 = toolsForOrder[i + 2] || '';
+      ws.getRow(rowCursor).height = 16 * Math.ceil(Math.max(t1.length, t2.length, t3.length, 1) / 35);
 
       ws.mergeCells(rowCursor, 1, rowCursor, 3);
       ws.getCell(rowCursor, 1).value = t1;
@@ -840,7 +841,7 @@ export async function exportOfficialFormExcel(
         const isMarkCol = c === 4 || c === 8 || c === 12;
         cell.border = thinBorder;
         cell.font = { size: 8, bold: isMarkCol };
-        cell.alignment = { horizontal: isMarkCol ? 'center' : 'left', vertical: 'middle' };
+        cell.alignment = { horizontal: isMarkCol ? 'center' : 'left', vertical: 'middle', wrapText: true };
       }
       rowCursor++;
     }
@@ -1062,7 +1063,7 @@ export async function exportOfficialFormExcel(
   const metaRow = ws.addRow([
     'CORRELATIVO:', record.correlative,
     'FECHA:', record.date,
-    'LÍNEA / ÁREA:', record.line || '-',
+    'LÍNEA / ÁREA:', record.line || (record.code === 'PH-R-502' && record.payload?.areaProceso) || '-',
     'ESTADO:', record.status,
   ]);
   metaRow.eachCell((cell, col) => {
@@ -1089,6 +1090,7 @@ export async function exportOfficialFormExcel(
   const p = record.payload || {};
   {
     const hiddenKeys = new Set(['zonaSeleccionada', 'zonaFiltro', 'tipoMantenimiento']);
+    if (record.code === 'PH-R-502') hiddenKeys.add('areaProceso');
     const entries = Object.entries(p).filter(([k]) => !hiddenKeys.has(k));
     entries.forEach(([key, val]) => {
       if (Array.isArray(val)) {
