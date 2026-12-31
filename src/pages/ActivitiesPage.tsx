@@ -1852,7 +1852,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                 className="w-full rounded-xl border border-white/30 bg-white py-1.5 pl-9 pr-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-white/60"
               />
             </div>
-            <FilterSelect
+            <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="rounded-xl border border-white/30 bg-white px-3 py-1.5 text-xs font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-white/60"
@@ -1863,7 +1863,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
               <option value="PENDIENTE">PENDIENTE</option>
               <option value="EMERGENCIA">EMERGENCIA</option>
               <option value="PROGRAMADO">PROGRAMADO</option>
-            </FilterSelect>
+            </select>
           </div>
           <div className="hidden md:block" />
         </div>
