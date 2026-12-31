@@ -31,12 +31,15 @@ export function FilterSelect(props: React.SelectHTMLAttributes<HTMLSelectElement
     function dismiss(e: Event) {
       if (!panel.current?.contains(e.target as Node)) setAnchor(null);
     }
+    function dismissOnScroll(e: Event) {
+      if (!panel.current?.contains(e.target as Node)) setAnchor(null);
+    }
     document.addEventListener('pointerdown', dismiss, true);
-    document.addEventListener('scroll', dismiss, true);
+    document.addEventListener('scroll', dismissOnScroll, true);
     window.addEventListener('resize', dismiss);
     return () => {
       document.removeEventListener('pointerdown', dismiss, true);
-      document.removeEventListener('scroll', dismiss, true);
+      document.removeEventListener('scroll', dismissOnScroll, true);
       window.removeEventListener('resize', dismiss);
     };
   }, [anchor]);
@@ -63,7 +66,7 @@ export function FilterSelect(props: React.SelectHTMLAttributes<HTMLSelectElement
 
   return <>
     <select {...props} ref={select} aria-expanded={!!anchor}
-      onMouseDown={e => {
+      onPointerDown={e => {
         if (e.button === 0) { e.preventDefault(); open(); }
       }}
       onKeyDown={e => {
@@ -83,7 +86,6 @@ export function FilterSelect(props: React.SelectHTMLAttributes<HTMLSelectElement
           aria-activedescendant={items[index] ? id + index : undefined}
           aria-label="Buscar opción" placeholder="Buscar..." value={query}
           className="mb-1 w-full rounded-lg border border-agromar-700 px-3 py-2 outline-none"
-          onBlur={() => setAnchor(null)}
           onChange={e => { setQuery(e.target.value); setIndex(0); }}
           onKeyDown={e => {
             e.stopPropagation();
