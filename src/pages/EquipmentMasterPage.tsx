@@ -1,4 +1,5 @@
 import { FilterSelect } from '../components/FilterSelect';
+import { apiUrl } from '../services/apiUrl';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ExcelJS from 'exceljs';
 import {
@@ -1957,7 +1958,7 @@ export const EquipmentMasterPage: React.FC<EquipmentMasterPageProps> = ({
                                       ? [req.requestedBy]
                                       : [];
 
-                                  fetch('/api/mtto-whatsapp-cron.php', {
+                                  fetch(apiUrl('/api/mtto-whatsapp-cron.php'), {
                                     method: 'POST',
                                     headers: { 'Content-Type': 'application/json' },
                                     body: JSON.stringify({

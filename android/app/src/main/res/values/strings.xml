@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Agromar Mtto</string>
+    <string name="title_activity_main">Agromar Mtto</string>
+    <string name="package_name">com.agromar.mtto</string>
+    <string name="custom_url_scheme">com.agromar.mtto</string>
+</resources>

@@ -1,4 +1,5 @@
 import { FilterSelect } from '../components/FilterSelect';
+import { apiUrl } from '../services/apiUrl';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
@@ -565,7 +566,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
     setWaTestStatus('');
     setWaTestDetails([]);
     try {
-      const res = await fetch(`/api/mtto-whatsapp-cron.php?force=1&date=${encodeURIComponent(waDate)}`);
+      const res = await fetch(apiUrl(`/api/mtto-whatsapp-cron.php?force=1&date=${encodeURIComponent(waDate)}`));
       const data = await res.json();
       if (data.ok) {
         const errTxt = Array.isArray(data.errors) && data.errors.length > 0 ? ` | Errores: ${data.errors.join('; ')}` : '';
@@ -815,7 +816,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
         return;
       }
 
-      fetch('/api/mtto-whatsapp-cron.php', {
+      fetch(apiUrl('/api/mtto-whatsapp-cron.php'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -3028,7 +3029,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                                 setWaGroupsLoading(true);
                                 setWaGroupsMsg('');
                                 try {
-                                  const res = await fetch('/api/mtto-whatsapp-cron.php', {
+                                  const res = await fetch(apiUrl('/api/mtto-whatsapp-cron.php'), {
                                     method: 'POST',
                                     headers: { 'Content-Type': 'application/json' },
                                     body: JSON.stringify({
@@ -3301,7 +3302,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
 
             // Enviar notificación automática al grupo de WhatsApp "Mtto Huacho"
             if (whatsappConfig?.provider !== 'manual') {
-              fetch('/api/mtto-whatsapp-cron.php', {
+              fetch(apiUrl('/api/mtto-whatsapp-cron.php'), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({

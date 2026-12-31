@@ -353,6 +353,8 @@ export interface Tool505 {
 export interface AppDatabase {
   tools505?: Tool505[];
   cleaningEquipment502?: string[];
+  cleaningParts502?: string[];
+  cleaningMaterials502?: string[];
   users: User[];
   equipment: EquipmentItem[];
   equipmentCategories?: EquipmentCategoryItem[];

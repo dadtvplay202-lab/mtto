@@ -493,8 +493,16 @@ export default function App() {
         <FormatEditorPage
           tools505={db.tools505}
           cleaningEquipment502={db.cleaningEquipment502}
+          cleaningParts502={db.cleaningParts502}
+          cleaningMaterials502={db.cleaningMaterials502}
           onAddCleaningEquipment={name => persist(prev => ({
             ...prev, cleaningEquipment502: [...(prev.cleaningEquipment502 || []), name],
+          }))}
+          onAddCleaningPart={name => persist(prev => ({
+            ...prev, cleaningParts502: [...(prev.cleaningParts502 || []), name],
+          }))}
+          onAddCleaningMaterial={name => persist(prev => ({
+            ...prev, cleaningMaterials502: [...(prev.cleaningMaterials502 || []), name],
           }))}
           onToolsChange={tools505 => persist(prev => ({ ...prev, tools505 }))}
           code={editorTarget.code}

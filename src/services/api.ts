@@ -1,11 +1,12 @@
 import { AppDatabase } from '../types';
 import { INITIAL_DB } from '../data/seedData';
+import { apiUrl } from './apiUrl';
 
 const STORAGE_KEY = 'agromar_mtto_pro_db_v1';
 
 export async function loadDatabase(): Promise<{ db: AppDatabase; source: 'api' | 'local' }> {
   try {
-    const res = await fetch('/api/state', { headers: { Accept: 'application/json' } });
+    const res = await fetch(apiUrl('/api/state'), { headers: { Accept: 'application/json' } });
     if (res.ok) {
       const json = await res.json();
       if (json?.ok && json.data && Array.isArray(json.data.users)) {
@@ -26,7 +27,7 @@ export async function loadDatabase(): Promise<{ db: AppDatabase; source: 'api' |
 export async function saveDatabase(db: AppDatabase, onNumbers?: (numbers: Record<string, string>) => void): Promise<'api' | 'local'> {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
   try {
-    const res = await fetch('/api/state', {
+    const res = await fetch(apiUrl('/api/state'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(db),

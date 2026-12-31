@@ -1,4 +1,5 @@
 import { CleaningEquipment502 } from '../components/CleaningEquipment502';
+import { CleaningItemPicker502 } from '../components/CleaningItemPicker502';
 import { ToolPicker505 } from '../components/ToolPicker505';
 import type { Tool505 } from '../types';
 import { FilterSelect } from '../components/FilterSelect';
@@ -48,7 +49,11 @@ interface FormatEditorPageProps {
   existingCount: number;
   onSave: (record: OfficialFormRecord, syncToPlan519?: boolean) => void;
   cleaningEquipment502?: string[];
+  cleaningParts502?: string[];
+  cleaningMaterials502?: string[];
   onAddCleaningEquipment: (name: string) => void;
+  onAddCleaningPart: (name: string) => void;
+  onAddCleaningMaterial: (name: string) => void;
   tools505?: Tool505[];
   onToolsChange: (items: Tool505[]) => void;
   onSaveUserSignature: (dataUrl: string) => void;
@@ -285,7 +290,11 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
   existingCount,
   onSave,
   cleaningEquipment502,
+  cleaningParts502,
+  cleaningMaterials502,
   onAddCleaningEquipment,
+  onAddCleaningPart,
+  onAddCleaningMaterial,
   tools505,
   onToolsChange,
   onSaveUserSignature,
@@ -1088,46 +1097,28 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
               select={equipos => setPayload(prev => ({ ...prev, equipos }))}
             />
             <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <p className="mb-1.5 text-xs font-bold text-slate-700">Partes del Equipo</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {PH_R_502_PARTS.map((pt) => {
-                    const sel = (payload.partes || []).includes(pt);
-                    return (
-                      <button
-                        type="button"
-                        key={pt}
-                        onClick={() => toggleArrayVal('partes', pt)}
-                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
-                          sel ? 'border-blue-600 bg-blue-50 text-blue-900' : 'border-slate-200 text-slate-600'
-                        }`}
-                      >
-                        {pt}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              <div>
-                <p className="mb-1.5 text-xs font-bold text-slate-700">Material Utilizado</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {PH_R_502_MATERIALS.map((m) => {
-                    const sel = (payload.materiales || []).includes(m);
-                    return (
-                      <button
-                        type="button"
-                        key={m}
-                        onClick={() => toggleArrayVal('materiales', m)}
-                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
-                          sel ? 'border-emerald-600 bg-emerald-50 text-emerald-900' : 'border-slate-200 text-slate-600'
-                        }`}
-                      >
-                        {m}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              <CleaningItemPicker502
+                title="Partes del Equipo"
+                itemLabel="la parte del equipo"
+                defaults={PH_R_502_PARTS}
+                custom={cleaningParts502}
+                selected={payload.partes || []}
+                readOnly={isReadOnly}
+                add={onAddCleaningPart}
+                select={partes => setPayload(prev => ({ ...prev, partes }))}
+                selectedClassName="border-blue-600 bg-blue-50 text-blue-900"
+              />
+              <CleaningItemPicker502
+                title="Material Utilizado"
+                itemLabel="el material utilizado"
+                defaults={PH_R_502_MATERIALS}
+                custom={cleaningMaterials502}
+                selected={payload.materiales || []}
+                readOnly={isReadOnly}
+                add={onAddCleaningMaterial}
+                select={materiales => setPayload(prev => ({ ...prev, materiales }))}
+                selectedClassName="border-emerald-600 bg-emerald-50 text-emerald-900"
+              />
             </div>
             <textarea
               rows={2}
