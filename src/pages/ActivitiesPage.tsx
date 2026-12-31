@@ -2110,9 +2110,15 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                         TERMINADO
                       </div>
                     ) : (
-                      <FilterSelect
+                      <select
                         value={a.status}
-                        onChange={(e) => updateStatus(a.id, e.target.value as ActivityStatus)}
+                        onChange={(e) => {
+                          const nextStatus = e.currentTarget.value as ActivityStatus;
+                          if (nextStatus === 'TERMINADO' && !isSup && countActivityPhotos(a.photos) < 3) {
+                            e.currentTarget.value = a.status;
+                          }
+                          updateStatus(a.id, nextStatus);
+                        }}
                         className={`w-full cursor-pointer rounded border-0 bg-transparent px-1 py-1 text-center text-[11px] font-extrabold focus:outline-none ${
                           a.status === 'EMERGENCIA' ? 'text-white [&>option]:text-slate-900' : 'text-slate-900'
                         }`}
@@ -2122,7 +2128,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
                         <option value="PENDIENTE">PENDIENTE</option>
                         <option value="EMERGENCIA">EMERGENCIA</option>
                         <option value="PROGRAMADO">PROGRAMADO</option>
-                      </FilterSelect>
+                      </select>
                     )}
                   </td>
                   <td className="whitespace-nowrap border border-slate-200 px-1.5 py-2 text-center">
