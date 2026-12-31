@@ -154,6 +154,7 @@ export interface ActivityRecord {
   maintenanceType: MaintenanceType;
   progress?: number; // 0..100
   hoursWorked?: number; // total man-hours (H-H)
+  timerStartedAt?: string; // ISO timestamp of the first timer start
   timerRunningSince?: string; // ISO timestamp when live timer started
   timerElapsedSeconds?: number; // accumulated timer seconds
   timerPauseReason?: string; // Repuesto | Producción | Almuerzo

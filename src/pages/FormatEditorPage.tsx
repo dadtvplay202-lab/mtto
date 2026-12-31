@@ -247,6 +247,25 @@ function calculateManHours(
   };
 }
 
+function getTimerStartLocal(iso?: string): { date: string; time: string } | null {
+  if (!iso) return null;
+  const value = new Date(iso);
+  if (!Number.isFinite(value.getTime())) return null;
+  const pad = (part: number) => String(part).padStart(2, '0');
+  return {
+    date: `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`,
+    time: `${pad(value.getHours())}:${pad(value.getMinutes())}`,
+  };
+}
+
+function calculateTimerManHours(seconds: number, participants: number): { durationHours: number; manHours: number } | null {
+  if (!Number.isFinite(seconds) || seconds < 0 || participants < 1) return null;
+  return {
+    durationHours: Math.round((seconds / 3600) * 100) / 100,
+    manHours: Math.round((seconds * participants / 3600) * 100) / 100,
+  };
+}
+
 export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
   code,
   existing,
@@ -274,6 +293,10 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
 
   const isSup = isSupervisorUser(currentUser);
   const isReadOnly = Boolean(existing) && !isSup;
+  const usesActivityTimer = Boolean(sourceActivity && (
+    sourceActivity.timerStartedAt || (sourceActivity.timerElapsedSeconds ?? 0) > 0
+  ));
+  const timerStart = getTimerStartLocal(sourceActivity?.timerStartedAt);
 
   const mapLineToArea = (raw?: string): string => {
     const up = (raw || '').toUpperCase();
@@ -284,7 +307,7 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
     return raw || 'PULPAS';
   };
 
-  const [date, setDate] = useState(existing?.date || sourceActivity?.startDate || (sourceActivity ? today : ''));
+  const [date, setDate] = useState(existing?.date || (usesActivityTimer ? timerStart?.date : '') || sourceActivity?.startDate || (sourceActivity ? today : ''));
   const [line, setLine] = useState(existing?.line || sourceActivity?.line || '');
   const [equipment, setEquipment] = useState(existing?.equipment || sourceActivity?.equipmentName || '');
   const [title, setTitle] = useState(existing?.title || sourceActivity?.activity || meta.shortName);
@@ -341,11 +364,11 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
         tipo: isCorr ? 'CORRECTIVO' : 'PREVENTIVO',
         linea: mapLineToArea(sourceActivity.line),
         prioridad: inferredPriority,
-        fechaInicio: sourceActivity.startDate || today,
-        horaInicio: sourceActivity.startTime || '',
+        fechaInicio: timerStart?.date || sourceActivity.startDate || today,
+        horaInicio: usesActivityTimer ? (timerStart?.time || sourceActivity.startTime || '') : '',
         fechaFin: sourceActivity.endDate || sourceActivity.startDate || today,
-        horaFin: sourceActivity.endTime || '',
-        horasHombre: typeof sourceActivity.hoursWorked === 'number' && sourceActivity.hoursWorked > 0 ? sourceActivity.hoursWorked : '',
+        horaFin: usesActivityTimer ? (sourceActivity.endTime || '') : '',
+        horasHombre: usesActivityTimer && typeof sourceActivity.hoursWorked === 'number' ? sourceActivity.hoursWorked : '',
         repuestos:
           Array.isArray(sourceActivity.usedParts) && sourceActivity.usedParts.length > 0
             ? sourceActivity.usedParts
@@ -377,7 +400,9 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
     tool.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(normalizedToolSearch)
   );
   const calculatedManHours = code === 'PH-R-505' && !isReadOnly
-    ? calculateManHours(
+    ? usesActivityTimer && sourceActivity
+      ? calculateTimerManHours(sourceActivity.timerElapsedSeconds ?? 0, assignedUserIds.length)
+      : calculateManHours(
         payload.fechaInicio,
         payload.horaInicio,
         payload.fechaFin,
@@ -549,11 +574,12 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
           <input
             type="date"
             value={date}
+            readOnly={code === 'PH-R-505' && usesActivityTimer}
             onChange={(e) => {
               setValidationError('');
               setDate(e.target.value);
             }}
-            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm read-only:bg-slate-100"
           />
         </div>
         <div>
@@ -722,14 +748,16 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
                   <input
                     type="date"
                     value={payload.fechaInicio || ''}
+                    readOnly={usesActivityTimer}
                     onChange={(e) => setPayload({ ...payload, fechaInicio: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs read-only:bg-slate-100"
                   />
                   <input
                     type="time"
                     value={payload.horaInicio || ''}
+                    readOnly={usesActivityTimer}
                     onChange={(e) => setPayload({ ...payload, horaInicio: e.target.value })}
-                    className="w-24 shrink-0 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                    className="w-24 shrink-0 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs read-only:bg-slate-100"
                   />
                 </div>
               </div>
@@ -741,14 +769,16 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
                   <input
                     type="date"
                     value={payload.fechaFin || ''}
+                    readOnly={usesActivityTimer}
                     onChange={(e) => setPayload({ ...payload, fechaFin: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs read-only:bg-slate-100"
                   />
                   <input
                     type="time"
                     value={payload.horaFin || ''}
+                    readOnly={usesActivityTimer}
                     onChange={(e) => setPayload({ ...payload, horaFin: e.target.value })}
-                    className="w-24 shrink-0 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                    className="w-24 shrink-0 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs read-only:bg-slate-100"
                   />
                 </div>
               </div>
@@ -777,6 +807,11 @@ export const FormatEditorPage: React.FC<FormatEditorPageProps> = ({
                   </p>
                 )}
               </div>
+              <p className="text-[10px] text-slate-500 sm:col-span-3">
+                {usesActivityTimer
+                  ? 'Fechas, horas y tiempo trabajado tomados del cronómetro; las pausas no se suman.'
+                  : 'Ingresa las horas de inicio y fin; las H-H se calculan según los técnicos participantes.'}
+              </p>
             </div>
 
             <div>

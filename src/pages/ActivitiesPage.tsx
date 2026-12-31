@@ -459,6 +459,7 @@ export const ActivitiesPage: React.FC<ActivitiesPageProps> = ({
           status: nextStatus,
           startDate: item.startDate || nowDay,
           startTime: item.startTime || nowTime,
+          timerStartedAt: item.timerStartedAt || nowDate.toISOString(),
           timerRunningSince: nowDate.toISOString(),
           timerPauseReason: undefined,
         };
